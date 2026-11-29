@@ -1,0 +1,358 @@
+import { getSupabase } from '../lib/supabase';
+import type {
+  CartItem,
+  CustomerSummary,
+  Order,
+  PlaceOrderResult,
+  Product,
+  ServerStatus,
+} from '../types/database';
+
+function requireSupabase() {
+  const client = getSupabase();
+  if (!client) {
+    throw new Error('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+  }
+  return client;
+}
+
+// ============================================================================
+// AUTHENTICATION
+// ============================================================================
+
+export async function signInAsGuest(): Promise<string> {
+  const client = requireSupabase();
+  const { data: sessionData } = await client.auth.getSession();
+
+  if (sessionData.session?.user) {
+    await ensureCustomerProfile();
+    return sessionData.session.user.id;
+  }
+
+  const { data, error } = await client.auth.signInAnonymously();
+  if (error || !data.user) {
+    throw new Error(error?.message ?? 'Failed to start guest session.');
+  }
+
+  await ensureCustomerProfile();
+  return data.user.id;
+}
+
+export async function ensureCustomerProfile(): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('ensure_customer_profile');
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function checkIsAdmin(): Promise<boolean> {
+  const client = requireSupabase();
+  const { data: sessionData } = await client.auth.getSession();
+  if (!sessionData.session?.user) return false;
+
+  const { data, error } = await client.rpc('is_admin');
+  if (error) return false;
+  return Boolean(data);
+}
+
+export async function signInAdmin(identifier: string, password: string): Promise<void> {
+  const client = requireSupabase();
+  const trimmed = identifier.trim().toLowerCase();
+  const email = trimmed.includes('@') ? trimmed : `${trimmed}@nightbite.in`;
+
+  const { data, error } = await client.auth.signInWithPassword({
+    email,
+    password,
+  });
+
+  if (error || !data.user) {
+    throw new Error(error?.message ?? 'Invalid admin username or password.');
+  }
+
+  const isAdmin = await checkIsAdmin();
+  if (!isAdmin) {
+    await client.auth.signOut();
+    throw new Error('This account is not authorized as a NightBite administrator.');
+  }
+}
+
+export async function signOut(): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.auth.signOut();
+  if (error) throw new Error(error.message);
+}
+
+// ============================================================================
+// SERVER STATUS & EXPIRATION
+// ============================================================================
+
+export async function getServerStatus(): Promise<ServerStatus> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('get_server_status');
+  if (error) throw new Error(error.message);
+  return data as ServerStatus;
+}
+
+export async function expireOverdueOrders(): Promise<number> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('expire_overdue_orders');
+  if (error) throw new Error(error.message);
+  return Number(data ?? 0);
+}
+
+// ============================================================================
+// PRODUCTS (CUSTOMER + ADMIN)
+// ============================================================================
+
+export async function fetchActiveProducts(): Promise<Product[]> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('products')
+    .select('*')
+    .eq('is_active', true)
+    .order('name', { ascending: true });
+
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Product[];
+}
+
+export async function fetchAllProductsAdmin(): Promise<Product[]> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('products')
+    .select('*')
+    .order('is_active', { ascending: false })
+    .order('name', { ascending: true });
+
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Product[];
+}
+
+export interface ProductUpsertPayload {
+  name: string;
+  description: string;
+  pack_size: string;
+  image_url: string | null;
+  original_price: number;
+  selling_price: number;
+  total_stock: number;
+  is_active: boolean;
+}
+
+export async function createProductAdmin(payload: ProductUpsertPayload): Promise<Product> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('products')
+    .insert({
+      name: payload.name.trim(),
+      description: payload.description.trim(),
+      pack_size: payload.pack_size.trim(),
+      image_url: payload.image_url,
+      original_price: payload.original_price,
+      selling_price: payload.selling_price,
+      total_stock: payload.total_stock,
+      reserved_stock: 0,
+      is_active: payload.is_active,
+    })
+    .select('*')
+    .single();
+
+  if (error) throw new Error(error.message);
+  return data as Product;
+}
+
+export async function updateProductAdmin(
+  productId: string,
+  payload: Partial<ProductUpsertPayload>,
+): Promise<Product> {
+  const client = requireSupabase();
+  const updateBody: Record<string, unknown> = {};
+  if (payload.name !== undefined) updateBody.name = payload.name.trim();
+  if (payload.description !== undefined) updateBody.description = payload.description.trim();
+  if (payload.pack_size !== undefined) updateBody.pack_size = payload.pack_size.trim();
+  if (payload.image_url !== undefined) updateBody.image_url = payload.image_url;
+  if (payload.original_price !== undefined) updateBody.original_price = payload.original_price;
+  if (payload.selling_price !== undefined) updateBody.selling_price = payload.selling_price;
+  if (payload.is_active !== undefined) updateBody.is_active = payload.is_active;
+
+  const { data, error } = await client
+    .from('products')
+    .update(updateBody)
+    .eq('id', productId)
+    .select('*')
+    .single();
+
+  if (error) throw new Error(error.message);
+
+  // If stock quantity was modified during product edit, apply safely via atomic RPC
+  if (payload.total_stock !== undefined) {
+    return updateProductStockAdmin(productId, { newTotal: payload.total_stock });
+  }
+
+  return data as Product;
+}
+
+export async function updateProductStockAdmin(
+  productId: string,
+  opts: { delta?: number; newTotal?: number },
+): Promise<Product> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_update_stock', {
+    p_product_id: productId,
+    p_delta: opts.delta ?? null,
+    p_new_total: opts.newTotal ?? null,
+  });
+
+  if (error) throw new Error(error.message);
+  return data as Product;
+}
+
+export async function uploadProductImage(file: File): Promise<string> {
+  const client = requireSupabase();
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
+  if (!allowedTypes.includes(file.type)) {
+    throw new Error('Please upload a JPEG, PNG, WebP, or AVIF image.');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Image size must be under 5 MB.');
+  }
+
+  const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+  const fileName = `${Date.now()}-${crypto.randomUUID()}.${ext}`;
+
+  const { error: uploadError } = await client.storage
+    .from('product-images')
+    .upload(fileName, file, {
+      cacheControl: '3600',
+      upsert: false,
+      contentType: file.type,
+    });
+
+  if (uploadError) throw new Error(uploadError.message);
+
+  const { data } = client.storage.from('product-images').getPublicUrl(fileName);
+  return data.publicUrl;
+}
+
+// ============================================================================
+// ORDERS (CUSTOMER + ADMIN)
+// ============================================================================
+
+export async function fetchCartItems(userId: string): Promise<Record<string, number>> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('cart_items')
+    .select('product_id, quantity')
+    .eq('user_id', userId);
+
+  if (error) throw new Error(error.message);
+  const map: Record<string, number> = {};
+  for (const row of (data ?? []) as { product_id: string; quantity: number }[]) {
+    if (row.quantity > 0) {
+      map[row.product_id] = row.quantity;
+    }
+  }
+  return map;
+}
+
+export async function upsertCartItem(productId: string, quantity: number): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('upsert_cart_item', {
+    p_product_id: productId,
+    p_quantity: quantity,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function placeCustomerOrder(items: CartItem[]): Promise<PlaceOrderResult> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('place_order', {
+    p_items: items,
+  });
+
+  if (error) throw new Error(error.message);
+  return data as PlaceOrderResult;
+}
+
+export async function fetchCustomerOrders(userId: string): Promise<Order[]> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('orders')
+    .select('*, order_items(*)')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Order[];
+}
+
+export async function fetchAllOrdersAdmin(): Promise<Order[]> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('orders')
+    .select('*, order_items(*)')
+    .order('created_at', { ascending: false });
+
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Order[];
+}
+
+export async function acceptOrderAdmin(orderId: string): Promise<Order> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_accept_order', {
+    p_order_id: orderId,
+  });
+  if (error) throw new Error(error.message);
+  return data as Order;
+}
+
+export async function rejectOrderAdmin(orderId: string): Promise<Order> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_reject_order', {
+    p_order_id: orderId,
+  });
+  if (error) throw new Error(error.message);
+  return data as Order;
+}
+
+export async function confirmCollectionAdmin(orderId: string): Promise<Order> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_confirm_collection', {
+    p_order_id: orderId,
+  });
+  if (error) throw new Error(error.message);
+  return data as Order;
+}
+
+export async function cancelOrderAdmin(orderId: string): Promise<Order> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_cancel_order', {
+    p_order_id: orderId,
+  });
+  if (error) throw new Error(error.message);
+  return data as Order;
+}
+
+// ============================================================================
+// CUSTOMERS (ADMIN)
+// ============================================================================
+
+export async function fetchCustomersAdmin(): Promise<CustomerSummary[]> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_get_customers');
+  if (error) throw new Error(error.message);
+  return (data ?? []) as CustomerSummary[];
+}
+
+export async function toggleBlockCustomerAdmin(
+  userId: string,
+  isBlocked: boolean,
+): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('admin_toggle_block_user', {
+    p_user_id: userId,
+    p_is_blocked: isBlocked,
+  });
+  if (error) throw new Error(error.message);
+}

@@ -1,0 +1,250 @@
+import { MapPin, Minus, Plus, Search, ShoppingBag, User, X } from 'lucide-react';
+import type { Product } from '../../types/database';
+import { formatINR, getAvailableStock } from '../../utils/format';
+import { NightBiteLogo } from '../NightBiteLogo';
+import { ProductImage } from '../ProductImage';
+
+interface CustomerMarketplaceProps {
+  products: Product[];
+  loading: boolean;
+  searchQuery: string;
+  onSearchChange: (q: string) => void;
+  cartQuantities: Record<string, number>;
+  totalCartItems: number;
+  customerUserId: string;
+  onSignOut: () => void;
+  onIncrementItem: (product: Product) => void;
+  onDecrementItem: (productId: string) => void;
+  onOpenCart: () => void;
+}
+
+const MAX_PER_PRODUCT = 5;
+
+export function CustomerMarketplace({
+  products,
+  loading,
+  searchQuery,
+  onSearchChange,
+  cartQuantities,
+  totalCartItems,
+  customerUserId,
+  onIncrementItem,
+  onDecrementItem,
+  onOpenCart,
+}: CustomerMarketplaceProps) {
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredProducts = normalizedQuery
+    ? products.filter((p) => p.name.toLowerCase().includes(normalizedQuery))
+    : products;
+
+  const shortId = customerUserId ? customerUserId.slice(0, 8) : 'guest';
+
+  return (
+    <div className="min-h-screen bg-white pb-20">
+      {/* Compact Sticky Top Header with User Logo & Generated ID */}
+      <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
+          <div className="flex items-center gap-2 min-w-0">
+            <NightBiteLogo size="sm" />
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* User Profile Badge (No Logout button) */}
+            <div className="flex items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-xs text-neutral-700">
+              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0F5132] text-white">
+                <User className="w-3 h-3" />
+              </div>
+              <span className="font-mono font-medium text-[11px] text-neutral-800">
+                #{shortId}
+              </span>
+            </div>
+
+            {/* Cart Button */}
+            <button
+              type="button"
+              onClick={onOpenCart}
+              aria-label={`Open cart with ${totalCartItems} items`}
+              className="relative inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 text-sm font-medium text-neutral-900 transition-colors hover:bg-neutral-50 shrink-0"
+            >
+              <ShoppingBag className="w-4 h-4 text-[#0F5132]" aria-hidden="true" />
+              <span className="font-mono tabular-nums text-xs font-semibold">
+                {totalCartItems}
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 pt-3">
+        {/* Hostel Location Indicator */}
+        <div className="mb-3 flex items-center gap-1.5 text-xs font-medium text-neutral-500">
+          <MapPin className="w-3.5 h-3.5 text-[#0F5132] shrink-0" aria-hidden="true" />
+          <span>Hostel Room Pickup</span>
+        </div>
+
+        {/* Search Bar */}
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute left-3.5 top-1/2 w-4 h-4 -translate-y-1/2 text-neutral-400"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="Search snacks, chips, chocolates..."
+            aria-label="Search snacks"
+            className="h-10 w-full rounded-lg border border-neutral-200 bg-neutral-50 pl-10 pr-10 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-[#0F5132] focus:bg-white focus:outline-none"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => onSearchChange('')}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-neutral-400 hover:text-neutral-700"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Product Section */}
+        <section className="mt-4" aria-labelledby="snacks-heading">
+          <div className="mb-3">
+            <h1 id="snacks-heading" className="font-display text-base font-bold text-neutral-900">
+              Snacks &amp; More
+            </h1>
+            <p className="text-xs text-neutral-500">
+              Your favourites, just a few taps away.
+            </p>
+          </div>
+
+          {loading ? (
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 sm:gap-4">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-lg border border-neutral-200 bg-white p-2.5 animate-pulse"
+                >
+                  <div className="aspect-[4/3] w-full rounded-md bg-neutral-100" />
+                  <div className="mt-2 h-4 w-3/4 rounded bg-neutral-100" />
+                  <div className="mt-1 h-3 w-1/3 rounded bg-neutral-100" />
+                  <div className="mt-2.5 flex items-center justify-between">
+                    <div className="h-4 w-10 rounded bg-neutral-100" />
+                    <div className="h-8 w-16 rounded-md bg-neutral-100" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : filteredProducts.length === 0 ? (
+            <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-8 text-center">
+              <p className="text-sm font-medium text-neutral-700">
+                {normalizedQuery
+                  ? `No snacks matching "${searchQuery.trim()}".`
+                  : 'No snacks are currently listed.'}
+              </p>
+              {normalizedQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  className="mt-3 inline-flex h-9 items-center rounded-lg border border-neutral-300 bg-white px-3.5 text-xs font-medium text-neutral-800 hover:bg-neutral-50"
+                >
+                  Clear search
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 sm:gap-4">
+              {filteredProducts.map((product) => {
+                const available = getAvailableStock(product.total_stock, product.reserved_stock);
+                const qty = cartQuantities[product.id] ?? 0;
+                const isOutOfStock = available <= 0;
+                const maxAllowed = Math.min(MAX_PER_PRODUCT, available);
+                const canIncrement = qty < maxAllowed;
+
+                return (
+                  <article
+                    key={product.id}
+                    className="flex flex-col justify-between rounded-lg border border-neutral-200 bg-white p-2.5 shadow-xs"
+                  >
+                    <div>
+                      <div className="relative overflow-hidden rounded-md bg-neutral-50 border border-neutral-100">
+                        <ProductImage
+                          src={product.image_url}
+                          alt={product.name}
+                          className={`aspect-[4/3] w-full ${isOutOfStock ? 'opacity-50' : ''}`}
+                        />
+                      </div>
+
+                      <h2 className="mt-2 text-xs font-semibold leading-snug text-neutral-900 line-clamp-2 min-h-[2.2rem]">
+                        {product.name}
+                      </h2>
+                      <div className="mt-0.5 flex items-center justify-between text-[11px] text-neutral-500">
+                        <span>{product.pack_size}</span>
+                        <span className={`font-mono font-medium ${available <= 5 && available > 0 ? 'text-amber-700' : 'text-neutral-500'}`}>
+                          {available > 0 ? `${available} left` : 'Sold out'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-semibold tabular-nums text-neutral-900">
+                        {formatINR(product.selling_price)}
+                      </span>
+
+                      {isOutOfStock ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="h-8 rounded-md border border-neutral-200 bg-neutral-100 px-2 text-[10px] font-semibold tracking-wide text-neutral-500 cursor-not-allowed whitespace-nowrap"
+                        >
+                          OUT OF STOCK
+                        </button>
+                      ) : qty === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => onIncrementItem(product)}
+                          className="h-8 min-w-[60px] rounded-md border border-[#0F5132] bg-white px-2.5 text-xs font-semibold tracking-wide text-[#0F5132] transition-colors hover:bg-[#0F5132] hover:text-white active:scale-[0.98]"
+                        >
+                          ADD
+                        </button>
+                      ) : (
+                        <div className="inline-flex h-8 items-center rounded-md bg-[#0F5132] text-white">
+                          <button
+                            type="button"
+                            onClick={() => onDecrementItem(product.id)}
+                            aria-label={`Decrease quantity of ${product.name}`}
+                            className="flex h-8 w-7 items-center justify-center rounded-l-md hover:bg-[#0B3D26]"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="min-w-[20px] text-center font-mono text-xs font-semibold tabular-nums">
+                            {qty}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!canIncrement}
+                            onClick={() => onIncrementItem(product)}
+                            aria-label={`Increase quantity of ${product.name}`}
+                            className="flex h-8 w-7 items-center justify-center rounded-r-md hover:bg-[#0B3D26] disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Clean Footer */}
+        <footer className="mt-8 border-t border-neutral-100 py-4 text-center text-xs text-neutral-400">
+          NightBite Hostel Store · Hostel Room Pickup
+        </footer>
+      </main>
+    </div>
+  );
+}

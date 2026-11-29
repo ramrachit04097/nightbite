@@ -1,0 +1,449 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import { getSupabase, initSupabase } from './lib/supabase';
+import {
+  checkIsAdmin,
+  ensureCustomerProfile,
+  expireOverdueOrders,
+  fetchActiveProducts,
+  fetchCartItems,
+  fetchCustomerOrders,
+  getServerStatus,
+  placeCustomerOrder,
+  signInAdmin,
+  signInAsGuest,
+  signOut,
+  upsertCartItem,
+} from './services/nightbiteApi';
+import { OrderStatus, type Order, type Product, type ServerStatus } from './types/database';
+import { extractErrorMessage, getAvailableStock, getISTDateString } from './utils/format';
+import { AdminDashboard } from './components/admin/AdminDashboard';
+import { AdminLoginScreen } from './components/admin/AdminLoginScreen';
+import { BottomNav, type CustomerTab } from './components/customer/BottomNav';
+import { CartAndCheckout } from './components/customer/CartAndCheckout';
+import { CustomerMarketplace } from './components/customer/CustomerMarketplace';
+import { CustomerOrders } from './components/customer/CustomerOrders';
+import { GuestWelcomeScreen } from './components/customer/GuestWelcomeScreen';
+
+type AppRoute = 'customer' | 'admin-login' | 'admin-dashboard';
+
+function getRouteFromPath(pathname: string): AppRoute {
+  if (pathname.startsWith('/admin/login')) return 'admin-login';
+  if (pathname.startsWith('/admin')) return 'admin-dashboard';
+  return 'customer';
+}
+
+export default function App() {
+  const [route, setRoute] = useState<AppRoute>(() => getRouteFromPath(window.location.pathname));
+  const [booting, setBooting] = useState<boolean>(true);
+  const [supabaseReady, setSupabaseReady] = useState<boolean>(false);
+  const [customerUserId, setCustomerUserId] = useState<string | null>(null);
+  const [isAdminSession, setIsAdminSession] = useState<boolean>(false);
+
+  const [guestLoading, setGuestLoading] = useState(false);
+  const [guestError, setGuestError] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<CustomerTab>('home');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+
+  const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
+  const [serverOffsetMs, setServerOffsetMs] = useState(0);
+  const [cartQuantities, setCartQuantities] = useState<Record<string, number>>({});
+
+  const navigate = useCallback((nextRoute: AppRoute) => {
+    const path =
+      nextRoute === 'admin-login'
+        ? '/admin/login'
+        : nextRoute === 'admin-dashboard'
+          ? '/admin'
+          : '/';
+    if (window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+    setRoute(nextRoute);
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setRoute(getRouteFromPath(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const loadCustomerData = useCallback(async (uid: string) => {
+    setLoadingProducts(true);
+    setLoadingOrders(true);
+    try {
+      const [statusData, productsData, ordersData, cartData] = await Promise.all([
+        getServerStatus(),
+        fetchActiveProducts(),
+        fetchCustomerOrders(uid),
+        fetchCartItems(uid),
+      ]);
+      setServerStatus(statusData);
+      setServerOffsetMs(new Date(statusData.server_now).getTime() - Date.now());
+      setProducts(productsData);
+      setOrders(ordersData);
+      setCartQuantities(cartData);
+    } catch {
+      // Handled gracefully; realtime and retries keep data synced
+    } finally {
+      setLoadingProducts(false);
+      setLoadingOrders(false);
+    }
+  }, []);
+
+  const refreshProducts = useCallback(async () => {
+    try {
+      const productsData = await fetchActiveProducts();
+      setProducts(productsData);
+    } catch {
+      // Ignore transient fetch errors
+    }
+  }, []);
+
+  const refreshCart = useCallback(async (uid: string) => {
+    try {
+      const cartData = await fetchCartItems(uid);
+      setCartQuantities(cartData);
+    } catch {
+      // Ignore transient fetch errors
+    }
+  }, []);
+
+  const refreshCustomerOrdersAndStatus = useCallback(async (uid: string) => {
+    try {
+      const [statusData, ordersData] = await Promise.all([
+        getServerStatus(),
+        fetchCustomerOrders(uid),
+      ]);
+      setServerStatus(statusData);
+      setServerOffsetMs(new Date(statusData.server_now).getTime() - Date.now());
+      setOrders(ordersData);
+    } catch {
+      // Ignore transient fetch errors
+    }
+  }, []);
+
+  // Initialize runtime Supabase config & Auth session on boot
+  useEffect(() => {
+    let mounted = true;
+    let unsubscribe: (() => void) | undefined;
+
+    const initSession = async () => {
+      try {
+        const cfg = await initSupabase();
+        if (!mounted) return;
+        setSupabaseReady(cfg.configured);
+
+        const client = getSupabase();
+        if (!cfg.configured || !client) {
+          return;
+        }
+
+        const { data: authSub } = client.auth.onAuthStateChange((_event, session) => {
+          if (!mounted) return;
+          if (!session?.user) {
+            setCustomerUserId(null);
+            setIsAdminSession(false);
+            setOrders([]);
+            setCartQuantities({});
+            setServerStatus(null);
+          }
+        });
+        unsubscribe = () => authSub.subscription.unsubscribe();
+
+        const { data } = await client.auth.getSession();
+        const sessionUser = data.session?.user;
+        if (sessionUser && mounted) {
+          const isAdmin = await checkIsAdmin();
+          if (!mounted) return;
+          setIsAdminSession(isAdmin);
+
+          if (!isAdmin) {
+            await ensureCustomerProfile();
+            if (!mounted) return;
+            setCustomerUserId(sessionUser.id);
+            await loadCustomerData(sessionUser.id);
+          }
+        }
+      } catch {
+        // Leave user at welcome screen if session restoration fails
+      } finally {
+        if (mounted) setBooting(false);
+      }
+    };
+
+    void initSession();
+
+    return () => {
+      mounted = false;
+      unsubscribe?.();
+    };
+  }, [loadCustomerData]);
+
+  // Customer Supabase Realtime subscriptions
+  useEffect(() => {
+    const client = getSupabase();
+    if (!client || !customerUserId || route !== 'customer') return;
+
+    const channel = client
+      .channel(`nightbite-customer-${customerUserId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'products' },
+        () => {
+          void refreshProducts();
+        },
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'orders',
+          filter: `user_id=eq.${customerUserId}`,
+        },
+        () => {
+          void refreshCustomerOrdersAndStatus(customerUserId);
+          void refreshProducts();
+        },
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'cart_items',
+          filter: `user_id=eq.${customerUserId}`,
+        },
+        () => {
+          void refreshCart(customerUserId);
+        },
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'users',
+          filter: `id=eq.${customerUserId}`,
+        },
+        () => {
+          void refreshCustomerOrdersAndStatus(customerUserId);
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void client.removeChannel(channel);
+    };
+  }, [
+    customerUserId,
+    route,
+    refreshProducts,
+    refreshCart,
+    refreshCustomerOrdersAndStatus,
+  ]);
+
+  // Detect IST midnight reset while customer stays on the page
+  useEffect(() => {
+    if (!customerUserId || !serverStatus) return;
+    const interval = window.setInterval(() => {
+      const currentIst = getISTDateString(Date.now() + serverOffsetMs);
+      if (currentIst !== serverStatus.ist_date) {
+        void refreshCustomerOrdersAndStatus(customerUserId);
+      }
+    }, 30000);
+    return () => window.clearInterval(interval);
+  }, [customerUserId, serverStatus, serverOffsetMs, refreshCustomerOrdersAndStatus]);
+
+  const handleContinueAsGuest = async () => {
+    setGuestError(null);
+    setGuestLoading(true);
+    try {
+      const uid = await signInAsGuest();
+      setIsAdminSession(false);
+      setCustomerUserId(uid);
+      await loadCustomerData(uid);
+      navigate('customer');
+    } catch (err) {
+      setGuestError(extractErrorMessage(err, 'Could not start guest session.'));
+    } finally {
+      setGuestLoading(false);
+    }
+  };
+
+  const handleAdminLogin = async (username: string, password: string) => {
+    await signInAdmin(username, password);
+    setIsAdminSession(true);
+    setCustomerUserId(null);
+    navigate('admin-dashboard');
+  };
+
+  const handleAdminSignOut = async () => {
+    await signOut();
+    setIsAdminSession(false);
+    setCustomerUserId(null);
+    navigate('customer');
+  };
+
+  const handleIncrementCart = (product: Product) => {
+    const available = getAvailableStock(product.total_stock, product.reserved_stock);
+    const maxAllowed = Math.min(5, available);
+    const current = cartQuantities[product.id] ?? 0;
+    if (current >= maxAllowed) return;
+
+    const nextQty = current + 1;
+    setCartQuantities((prev) => ({ ...prev, [product.id]: nextQty }));
+    void upsertCartItem(product.id, nextQty).catch(() => {
+      if (customerUserId) void refreshCart(customerUserId);
+    });
+  };
+
+  const handleDecrementCart = (productId: string) => {
+    const current = cartQuantities[productId] ?? 0;
+    const nextQty = Math.max(0, current - 1);
+
+    setCartQuantities((prev) => {
+      if (nextQty <= 0) {
+        const next = { ...prev };
+        delete next[productId];
+        return next;
+      }
+      return { ...prev, [productId]: nextQty };
+    });
+
+    void upsertCartItem(productId, nextQty).catch(() => {
+      if (customerUserId) void refreshCart(customerUserId);
+    });
+  };
+
+  const handlePlaceOrder = async () => {
+    const items = Object.entries(cartQuantities)
+      .filter(([, qty]) => qty > 0)
+      .map(([product_id, quantity]) => ({ product_id, quantity }));
+
+    const result = await placeCustomerOrder(items);
+    setCartQuantities({});
+    if (customerUserId) {
+      await refreshCustomerOrdersAndStatus(customerUserId);
+      await refreshProducts();
+    }
+    return result;
+  };
+
+  const handleExpireOverdue = useCallback(async () => {
+    try {
+      const expired = await expireOverdueOrders();
+      if (expired > 0 && customerUserId) {
+        await refreshCustomerOrdersAndStatus(customerUserId);
+        await refreshProducts();
+      }
+    } catch {
+      // Cron / Edge Function also handles expiration reliably on server
+    }
+  }, [customerUserId, refreshCustomerOrdersAndStatus, refreshProducts]);
+
+  if (booting) {
+    return (
+      <div className="min-h-screen bg-white flex items-center justify-center">
+        <Loader2 className="w-6 h-6 animate-spin text-[#0F5132]" aria-label="Loading NightBite" />
+      </div>
+    );
+  }
+
+  // Admin routes
+  if (route === 'admin-login' || (route === 'admin-dashboard' && !isAdminSession)) {
+    return (
+      <AdminLoginScreen
+        isConfigured={supabaseReady}
+        onLogin={handleAdminLogin}
+        onBackToStore={() => navigate('customer')}
+      />
+    );
+  }
+
+  if (route === 'admin-dashboard' && isAdminSession) {
+    return (
+      <AdminDashboard
+        onSignOut={handleAdminSignOut}
+        onGoToStore={() => navigate('customer')}
+      />
+    );
+  }
+
+  // Customer Guest Welcome Screen when no customer session is active
+  if (!customerUserId) {
+    return (
+      <GuestWelcomeScreen
+        isConfigured={supabaseReady}
+        loading={guestLoading}
+        error={guestError}
+        onContinueAsGuest={handleContinueAsGuest}
+        onOpenAdminLogin={() => navigate('admin-login')}
+      />
+    );
+  }
+
+  const totalCartItems = Object.values(cartQuantities).reduce((sum, q) => sum + q, 0);
+  const hasActiveOrder = orders.some(
+    (o) => o.status === OrderStatus.PENDING || o.status === OrderStatus.ACCEPTED,
+  );
+
+  return (
+    <>
+      {activeTab === 'home' && (
+        <CustomerMarketplace
+          products={products}
+          loading={loadingProducts}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          cartQuantities={cartQuantities}
+          totalCartItems={totalCartItems}
+          customerUserId={customerUserId}
+          onSignOut={handleAdminSignOut}
+          onIncrementItem={handleIncrementCart}
+          onDecrementItem={handleDecrementCart}
+          onOpenCart={() => setActiveTab('cart')}
+        />
+      )}
+
+      {activeTab === 'cart' && (
+        <CartAndCheckout
+          products={products}
+          cartQuantities={cartQuantities}
+          isBlocked={Boolean(serverStatus?.is_blocked)}
+          hasOrderedToday={Boolean(serverStatus?.has_ordered_today)}
+          onIncrementItem={handleIncrementCart}
+          onDecrementItem={handleDecrementCart}
+          onContinueShopping={() => setActiveTab('home')}
+          onPlaceOrder={handlePlaceOrder}
+          onViewMyOrders={() => setActiveTab('orders')}
+        />
+      )}
+
+      {activeTab === 'orders' && (
+        <CustomerOrders
+          orders={orders}
+          loading={loadingOrders}
+          serverOffsetMs={serverOffsetMs}
+          onExpireOverdue={handleExpireOverdue}
+          onBrowseSnacks={() => setActiveTab('home')}
+        />
+      )}
+
+      <BottomNav
+        activeTab={activeTab}
+        cartCount={totalCartItems}
+        hasActiveOrder={hasActiveOrder}
+        onSelectTab={setActiveTab}
+      />
+    </>
+  );
+}

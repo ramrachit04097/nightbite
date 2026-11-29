@@ -1,0 +1,6 @@
+{
+  "name": "NightBite",
+  "description": "Late-night hostel snack marketplace for instant ordering and hostel room pickup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

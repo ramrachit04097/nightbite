@@ -1,0 +1,387 @@
+import { useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Loader2,
+  MapPin,
+  Minus,
+  Plus,
+  ShoppingBag,
+} from 'lucide-react';
+import type { PlaceOrderResult, Product } from '../../types/database';
+import { formatINR, getAvailableStock } from '../../utils/format';
+import { ProductImage } from '../ProductImage';
+
+interface CartAndCheckoutProps {
+  products: Product[];
+  cartQuantities: Record<string, number>;
+  isBlocked: boolean;
+  hasOrderedToday: boolean;
+  onIncrementItem: (product: Product) => void;
+  onDecrementItem: (productId: string) => void;
+  onContinueShopping: () => void;
+  onPlaceOrder: () => Promise<PlaceOrderResult>;
+  onViewMyOrders: () => void;
+}
+
+const MAX_PER_PRODUCT = 5;
+
+export function CartAndCheckout({
+  products,
+  cartQuantities,
+  isBlocked,
+  hasOrderedToday,
+  onIncrementItem,
+  onDecrementItem,
+  onContinueShopping,
+  onPlaceOrder,
+  onViewMyOrders,
+}: CartAndCheckoutProps) {
+  const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmedOrder, setConfirmedOrder] = useState<PlaceOrderResult | null>(null);
+
+  const productMap = new Map(products.map((p) => [p.id, p]));
+  const cartEntries = Object.entries(cartQuantities)
+    .filter(([, qty]) => qty > 0)
+    .map(([productId, qty]) => {
+      const product = productMap.get(productId);
+      return product ? { product, qty } : null;
+    })
+    .filter((entry): entry is { product: Product; qty: number } => entry !== null);
+
+  const totalItems = cartEntries.reduce((sum, item) => sum + item.qty, 0);
+  const totalAmount = cartEntries.reduce(
+    (sum, item) => sum + item.product.selling_price * item.qty,
+    0,
+  );
+
+  const stockIssues = cartEntries.filter(
+    ({ product, qty }) => qty > getAvailableStock(product.total_stock, product.reserved_stock),
+  );
+
+  const handleConfirmOrder = async () => {
+    setError(null);
+    setSubmitting(true);
+    try {
+      const result = await onPlaceOrder();
+      setConfirmedOrder(result);
+      setStep('confirmed');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not place order.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (step === 'confirmed' && confirmedOrder) {
+    return (
+      <div className="min-h-screen bg-white pb-24">
+        <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
+          <div className="mx-auto flex h-14 max-w-2xl items-center px-4">
+            <h1 className="font-display text-base font-bold text-neutral-900">Order Confirmed</h1>
+          </div>
+        </header>
+
+        <main className="mx-auto max-w-2xl px-4 pt-10">
+          <div className="rounded-lg border border-neutral-200 bg-white p-6 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-[#0F5132]">
+              <CheckCircle2 className="w-7 h-7" aria-hidden="true" />
+            </div>
+
+            <h2 className="mt-4 font-display text-xl font-bold text-neutral-900">
+              Order placed successfully!
+            </h2>
+            <p className="mt-1.5 text-sm text-neutral-600">
+              Waiting for order confirmation.
+            </p>
+
+            <div className="mt-6 border-t border-neutral-100 pt-4 text-left space-y-2 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-neutral-500">Order ID</span>
+                <span className="font-mono font-semibold text-neutral-900">
+                  #{confirmedOrder.order_number}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-neutral-500">Total Amount</span>
+                <span className="font-mono font-semibold tabular-nums text-neutral-900">
+                  {formatINR(confirmedOrder.total_amount)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-neutral-500">Collection Location</span>
+                <span className="font-medium text-neutral-900">Hostel Room</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onViewMyOrders}
+              className="mt-6 flex h-12 w-full items-center justify-center rounded-lg bg-[#0F5132] px-4 text-sm font-semibold text-white hover:bg-[#0B3D26]"
+            >
+              View My Orders
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (cartEntries.length === 0) {
+    return (
+      <div className="min-h-screen bg-white pb-24">
+        <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
+          <div className="mx-auto flex h-14 max-w-2xl items-center px-4">
+            <h1 className="font-display text-base font-bold text-neutral-900">Cart</h1>
+          </div>
+        </header>
+
+        <main className="mx-auto max-w-2xl px-4 pt-16 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-neutral-100 text-neutral-400">
+            <ShoppingBag className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <p className="mt-4 font-display text-base font-semibold text-neutral-900">
+            Your cart is empty.
+          </p>
+          <p className="mt-1 text-xs text-neutral-500">
+            Add snacks from the menu to start your order.
+          </p>
+          <button
+            type="button"
+            onClick={onContinueShopping}
+            className="mt-6 inline-flex h-11 items-center justify-center rounded-lg bg-[#0F5132] px-6 text-xs font-semibold tracking-wide text-white hover:bg-[#0B3D26]"
+          >
+            CONTINUE SHOPPING
+          </button>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-white pb-28">
+      <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
+        <div className="mx-auto flex h-14 max-w-2xl items-center gap-3 px-4">
+          {step === 'checkout' && (
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setStep('cart');
+              }}
+              aria-label="Back to cart"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-neutral-700 hover:bg-neutral-100"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          )}
+          <h1 className="font-display text-base font-bold text-neutral-900">
+            {step === 'checkout' ? 'Checkout' : 'Your Cart'}
+          </h1>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-2xl px-4 pt-4 space-y-4">
+        {isBlocked && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3.5 text-xs leading-relaxed text-red-800"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              Your account has temporarily been restricted. Please contact the NightBite team.
+            </span>
+          </div>
+        )}
+
+        {!isBlocked && hasOrderedToday && (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-900"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              You&apos;ve already placed your order for tonight! You can order again tomorrow.
+            </span>
+          </div>
+        )}
+
+        {stockIssues.length > 0 && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3.5 text-xs leading-relaxed text-red-800"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              Stock updated for {stockIssues.map((s) => s.product.name).join(', ')}. Adjust quantities before ordering.
+            </span>
+          </div>
+        )}
+
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3.5 text-xs leading-relaxed text-red-800"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {step === 'cart' ? (
+          <>
+            <div className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white">
+              {cartEntries.map(({ product, qty }) => {
+                const available = getAvailableStock(product.total_stock, product.reserved_stock);
+                const maxAllowed = Math.min(MAX_PER_PRODUCT, available);
+                const subtotal = product.selling_price * qty;
+
+                return (
+                  <div key={product.id} className="flex items-center gap-3 p-3">
+                    <ProductImage
+                      src={product.image_url}
+                      alt={product.name}
+                      compact
+                      className="h-14 w-14 shrink-0 rounded-md border border-neutral-100"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-neutral-900 truncate">
+                        {product.name}
+                      </p>
+                      <p className="mt-0.5 text-xs text-neutral-500">
+                        {product.pack_size} ·{' '}
+                        <span className="font-mono tabular-nums">
+                          {formatINR(product.selling_price)}
+                        </span>
+                      </p>
+                      {qty > available && (
+                        <p className="mt-0.5 text-[11px] font-medium text-red-700">
+                          Only {available} available
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col items-end gap-1.5 shrink-0">
+                      <div className="inline-flex h-8 items-center rounded-md border border-[#0F5132] bg-white text-[#0F5132]">
+                        <button
+                          type="button"
+                          onClick={() => onDecrementItem(product.id)}
+                          aria-label={`Decrease ${product.name}`}
+                          className="flex h-8 w-7 items-center justify-center hover:bg-neutral-50"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="min-w-[20px] text-center font-mono text-xs font-semibold tabular-nums">
+                          {qty}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={qty >= maxAllowed}
+                          onClick={() => onIncrementItem(product)}
+                          aria-label={`Increase ${product.name}`}
+                          className="flex h-8 w-7 items-center justify-center hover:bg-neutral-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <span className="font-mono text-xs font-semibold tabular-nums text-neutral-900">
+                        {formatINR(subtotal)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Cart Bill Summary */}
+            <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 space-y-2.5 text-sm">
+              <div className="flex items-center justify-between text-neutral-600">
+                <span>Items ({totalItems})</span>
+                <span className="font-mono tabular-nums">{formatINR(totalAmount)}</span>
+              </div>
+              <div className="border-t border-neutral-200 pt-2.5 flex items-center justify-between font-semibold text-neutral-900">
+                <span>TOTAL</span>
+                <span className="font-mono text-base tabular-nums">{formatINR(totalAmount)}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={isBlocked || hasOrderedToday || stockIssues.length > 0}
+              onClick={() => {
+                setError(null);
+                setStep('checkout');
+              }}
+              className="flex h-12 w-full items-center justify-center rounded-lg bg-[#0F5132] px-4 text-sm font-semibold tracking-wide text-white transition-colors hover:bg-[#0B3D26] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              CHECKOUT
+            </button>
+          </>
+        ) : (
+          /* Checkout Order Summary */
+          <div className="space-y-4">
+            <div className="rounded-lg border border-neutral-200 bg-white p-4">
+              <h2 className="font-display text-sm font-semibold text-neutral-900">
+                Order Summary
+              </h2>
+              <div className="mt-3 divide-y divide-neutral-100">
+                {cartEntries.map(({ product, qty }) => (
+                  <div
+                    key={product.id}
+                    className="flex items-center justify-between py-2.5 text-sm"
+                  >
+                    <div className="min-w-0 pr-3">
+                      <p className="font-medium text-neutral-900 truncate">
+                        {product.name}{' '}
+                        <span className="font-mono text-xs text-neutral-500">× {qty}</span>
+                      </p>
+                      <p className="text-xs text-neutral-500">
+                        {product.pack_size} · {formatINR(product.selling_price)} each
+                      </p>
+                    </div>
+                    <span className="font-mono font-semibold tabular-nums text-neutral-900 shrink-0">
+                      {formatINR(product.selling_price * qty)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-3 border-t border-neutral-200 pt-3 flex items-center justify-between">
+                <span className="text-sm font-semibold text-neutral-900">Total Payable</span>
+                <span className="font-mono text-base font-bold tabular-nums text-neutral-900">
+                  {formatINR(totalAmount)}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm">
+              <span className="flex items-center gap-2 text-neutral-600">
+                <MapPin className="w-4 h-4 text-[#0F5132]" aria-hidden="true" />
+                <span>Collection location</span>
+              </span>
+              <span className="font-semibold text-neutral-900">Hostel Room</span>
+            </div>
+
+            <button
+              type="button"
+              disabled={submitting || isBlocked || hasOrderedToday || stockIssues.length > 0}
+              onClick={handleConfirmOrder}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#0F5132] px-4 text-sm font-semibold tracking-wide text-white transition-colors hover:bg-[#0B3D26] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span>PLACING ORDER...</span>
+                </>
+              ) : (
+                <span>PLACE ORDER</span>
+              )}
+            </button>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

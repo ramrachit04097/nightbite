@@ -1,0 +1,1145 @@
+# NIGHTBITE
+## Complete Application Development & UI/UX Master Prompt
+
+Build a fully functional, production-ready, mobile-first web application called **NightBite**.
+
+NightBite is a hostel-based snack marketplace where students can purchase snacks like Kurkure, Lays, chips, biscuits, chocolates and cold drinks even after the hostel canteen closes at 11 PM.
+
+The application should look and feel like a simplified version of Blinkit, designed specifically for hostel students.
+
+The primary objective is to make ordering extremely fast, simple and convenient.
+
+IMPORTANT: This is a real business application, not a static UI prototype. Every button, order operation, authentication flow, inventory update and admin operation must work with the Supabase backend.
+
+==================================================
+1. BUSINESS MODEL
+==================================================
+
+Our business works as follows:
+
+- We purchase approximately 20 packets of different snacks from the hostel canteen in advance.
+- We maintain our own inventory.
+- Students browse available products through NightBite.
+- Each product is sold at ₹5 above its original canteen price initially.
+- Students place orders through the application.
+- Our team accepts orders and prepares them.
+- Students collect their orders directly from our hostel room.
+
+Example:
+
+Original Kurkure price: ₹20
+NightBite selling price: ₹25
+
+Original Lays price: ₹20
+NightBite selling price: ₹25
+
+The admin must be able to change prices whenever required.
+
+==================================================
+2. TECHNOLOGY STACK
+==================================================
+
+Frontend:
+- React.js
+- Vite
+- TypeScript
+- Tailwind CSS
+- Lucide React icons
+
+Backend:
+- Supabase
+
+Database:
+- Supabase PostgreSQL
+
+Authentication:
+- Supabase Anonymous Authentication for customers.
+- Supabase Email/Password Authentication for administrators.
+
+Image Storage:
+- Supabase Storage.
+
+Live Updates:
+- Supabase Realtime.
+
+Backend Operations:
+- PostgreSQL functions (RPC).
+- Supabase Edge Functions where appropriate.
+- Supabase Cron for automatic order expiration.
+
+Timezone:
+- Asia/Kolkata (IST).
+
+Use environment variables for Supabase configuration.
+
+Never expose the Supabase service-role key in frontend code.
+
+==================================================
+3. UI/UX DESIGN DIRECTION
+==================================================
+
+Design a clean, professional, mobile-first marketplace.
+
+DESIGN INSPIRATION:
+
+Take inspiration from Blinkit, but make the interface significantly cleaner and less cluttered.
+
+The application should look like a real startup product, not a generic AI-generated website.
+
+VISUAL STYLE:
+
+- White background.
+- Consistent primary colour, preferably a deep green.
+- Clean typography.
+- Proper spacing.
+- Subtle borders.
+- Small, consistent icons.
+- Compact product cards.
+- Minimal shadows.
+- Consistent button styles.
+- Simple navigation.
+
+STRICTLY AVOID:
+
+- Gradients.
+- Glassmorphism.
+- Flashy animations.
+- Glowing effects.
+- Large promotional banners.
+- Excessive rounded cards.
+- Unnecessary recommendations.
+- Unnecessary category sections.
+- Category filters.
+- Random colours.
+- Inconsistent icons.
+- Excessive whitespace.
+- Complicated navigation.
+- Unnecessary text.
+
+The interface must prioritize usability over decoration.
+
+==================================================
+4. CUSTOMER LOGIN SCREEN
+==================================================
+
+Create a minimal welcome screen.
+
+Display:
+
+- NightBite logo.
+- App name: NightBite.
+- Welcome message: "Late night cravings? We've got you."
+- One prominent button: CONTINUE AS GUEST.
+
+Do not display unnecessary login forms.
+
+GUEST AUTHENTICATION:
+
+When the customer clicks Continue as Guest:
+
+1. Authenticate using Supabase Anonymous Authentication.
+2. Automatically create a user profile in the users table.
+3. Generate a unique UUID through Supabase Auth.
+4. Save the authentication session.
+5. Redirect directly to the homepage.
+
+Do not ask for a name, email, phone number or password.
+
+Returning customers should automatically enter their existing account whenever their anonymous authentication session is available.
+
+Do not create duplicate profiles when an existing session is restored.
+
+Use the Supabase Auth user ID as the customer identifier.
+
+==================================================
+5. HOME / MARKETPLACE SCREEN
+==================================================
+
+The homepage should be extremely simple.
+
+TOP HEADER:
+
+Left:
+- NightBite logo and name.
+
+Middle or below:
+- Small hostel/location indicator.
+
+Right:
+- Shopping cart icon.
+- Display the number of items in the cart.
+
+SEARCH BAR:
+
+Place a prominent search bar below the header.
+
+Placeholder:
+
+"Search snacks, chips, chocolates..."
+
+Include a simple search icon.
+
+Search products by name.
+
+PRODUCT SECTION:
+
+Heading:
+
+"Snacks & More"
+
+Subtitle:
+
+"Your favourites, just a few taps away."
+
+Display products in a two-column grid on smartphones.
+
+Each product card must contain:
+
+1. Actual product photograph.
+2. Product name.
+3. Pack size, such as 52g.
+4. Selling price in ₹.
+5. Simple ADD button.
+
+Example:
+
+[PRODUCT IMAGE]
+
+Kurkure Masala Munch
+52g
+
+₹25
+
+[ ADD ]
+
+PRODUCT INTERACTION:
+
+When the customer clicks ADD:
+
+- Replace the ADD button with quantity controls.
+- Display minus and plus buttons.
+- Update cart quantity instantly.
+- Prevent quantities exceeding available inventory.
+- Maximum 5 units of the same product per order.
+
+Keep the product cards compact, consistent and aligned.
+
+PRODUCT PHOTOGRAPHS:
+
+Use actual product images.
+
+Do not generate random AI product photographs.
+
+The admin must be able to upload and replace product photographs.
+
+STOCK DISPLAY:
+
+- Display OUT OF STOCK when inventory reaches zero.
+- Disable the ADD button.
+- Update product availability automatically when stock changes.
+
+IMPORTANT DESIGN RESTRICTION:
+
+Do not add:
+- Category sections.
+- Category filters.
+- Promotional banners.
+- Recommended products.
+- Unnecessary discovery sections.
+
+Keep the homepage focused entirely on products.
+
+==================================================
+6. SHOPPING CART
+==================================================
+
+Create a separate cart page.
+
+Each selected product should display:
+
+- Product photograph.
+- Product name.
+- Pack size.
+- Quantity selector.
+- Unit price.
+- Subtotal.
+
+At the bottom display:
+
+- Total number of items.
+- Total payable amount.
+- CHECKOUT button.
+
+Example:
+
+Kurkure × 2 = ₹50
+Lays × 1 = ₹25
+
+TOTAL = ₹75
+
+Use Indian Rupee formatting.
+
+EMPTY CART:
+
+Display:
+
+"Your cart is empty."
+
+Add a CONTINUE SHOPPING button.
+
+Do not allow checkout with an empty cart.
+
+==================================================
+7. BOTTOM NAVIGATION
+==================================================
+
+Create a fixed bottom navigation bar.
+
+Include exactly three main navigation items:
+
+1. Home
+2. Cart
+3. My Orders
+
+Use simple Lucide icons.
+
+Use small labels below icons.
+
+Highlight the active navigation item using the primary colour.
+
+Keep the navigation compact.
+
+Do not use oversized navigation elements.
+
+Ensure the navigation does not overlap product cards or page content.
+
+==================================================
+8. CHECKOUT AND ORDER PLACEMENT
+==================================================
+
+When the customer clicks CHECKOUT:
+
+Display a clean order summary.
+
+Show:
+
+- Selected products.
+- Product quantities.
+- Individual prices.
+- Total amount.
+- Collection location: Hostel Room.
+- PLACE ORDER button.
+
+The customer should not need to enter an address because this is a hostel-based collection system.
+
+When the customer clicks PLACE ORDER:
+
+1. Verify authentication.
+2. Check daily order eligibility.
+3. Validate product quantities.
+4. Validate available inventory.
+5. Calculate the total on the server.
+6. Create the order.
+7. Generate a unique order ID.
+8. Record the order in the database.
+9. Record daily order usage.
+10. Display order confirmation.
+
+Do not reserve inventory at this stage.
+
+The order should initially have PENDING status.
+
+Display:
+
+"Order placed successfully!"
+
+"Waiting for order confirmation."
+
+==================================================
+9. ONE ORDER PER STUDENT PER NIGHT
+==================================================
+
+THIS IS A STRICT BUSINESS RULE.
+
+Every customer can place ONLY ONE order per calendar day.
+
+Once an order has been successfully submitted, the customer cannot place another order until the next calendar day.
+
+This restriction applies regardless of order status.
+
+It applies when an order is:
+
+- Pending.
+- Accepted.
+- Rejected.
+- Cancelled by the customer.
+- Cancelled by the admin.
+- Removed.
+- Completed.
+- Expired.
+- Not collected.
+
+Cancelling or deleting an order must NEVER reset the customer's daily ordering eligibility.
+
+The restriction resets automatically at midnight according to Asia/Kolkata timezone.
+
+DATABASE IMPLEMENTATION:
+
+Create a daily_order_tracking table containing:
+
+- id
+- user_id
+- order_id
+- order_date
+- created_at
+
+Add a UNIQUE database constraint on:
+
+(user_id, order_date)
+
+This prevents multiple orders by the same authenticated customer on the same calendar day.
+
+Enforce this restriction through database transactions and server-side functions.
+
+Do not depend on frontend validation alone.
+
+CUSTOMER MESSAGE:
+
+If a customer attempts to order again:
+
+"You've already placed your order for tonight! You can order again tomorrow."
+
+The restriction must remain even if the customer:
+
+- Refreshes the application.
+- Closes and reopens the application.
+- Opens multiple browser tabs.
+- Cancels the order.
+- Deletes the order from their visible history.
+
+IMPORTANT:
+Deleting an order from the customer interface must never delete the underlying daily_order_tracking record.
+
+==================================================
+10. ADMIN APPROVAL SYSTEM
+==================================================
+
+Use a two-stage order system.
+
+STAGE 1: CUSTOMER PLACES ORDER
+
+- Order status becomes PENDING.
+- Order appears in the admin dashboard.
+- Inventory is not reserved yet.
+- Customer waits for admin approval.
+
+STAGE 2: ADMIN ACCEPTS ORDER
+
+When the admin clicks ACCEPT ORDER:
+
+1. Verify that the requested products are still available.
+2. Check inventory atomically.
+3. Reserve the requested quantities.
+4. Change order status to ACCEPTED.
+5. Record accepted_at timestamp.
+6. Generate a collection deadline exactly 15 minutes after acceptance.
+7. Notify the customer through Supabase Realtime.
+
+If inventory is insufficient:
+
+- Do not accept the order.
+- Display an appropriate stock availability message.
+- Allow the admin to reject the order.
+
+A rejected order still counts toward the customer's daily order limit.
+
+==================================================
+11. 15-MINUTE COLLECTION SYSTEM
+==================================================
+
+Once the admin accepts an order, the customer gets exactly 15 minutes to collect it.
+
+CUSTOMER ORDER SCREEN:
+
+Display:
+
+ORDER #NB1024
+
+Status: READY FOR COLLECTION
+
+Collection location: Hostel Room
+
+Countdown: 14:32
+
+"Please collect your order within 15 minutes."
+
+The countdown must be calculated using the server-recorded acceptance timestamp.
+
+Do not rely on the customer's browser clock.
+
+ORDER COLLECTION:
+
+When the customer arrives:
+
+- Admin opens the order.
+- Admin clicks CONFIRM COLLECTION.
+- Order status changes to COMPLETED.
+- Inventory is permanently deducted.
+- Record collected_at timestamp.
+
+ORDER EXPIRATION:
+
+If the customer does not collect the order within 15 minutes:
+
+- Automatically change status to EXPIRED.
+- Release reserved stock.
+- Restore available inventory.
+- Update inventory for every connected customer.
+- Record expired_at timestamp.
+
+Implement expiration using a reliable server-side scheduled process through Supabase Cron or an equivalent mechanism.
+
+The expiration must work even if the customer closes their application.
+
+An expired order must not allow the customer to place another order that night.
+
+==================================================
+12. CUSTOMER MY ORDERS PAGE
+==================================================
+
+Create a simple order history screen.
+
+Display previous orders with:
+
+- Order ID.
+- Order date.
+- Product photographs.
+- Product names.
+- Quantities.
+- Total amount.
+- Order status.
+
+Possible statuses:
+
+- PENDING.
+- ACCEPTED.
+- REJECTED.
+- COMPLETED.
+- CANCELLED.
+- EXPIRED.
+
+Make the active order visually distinguishable.
+
+If an order is accepted, show the 15-minute countdown.
+
+Do not allow customers to edit orders or modify order statuses.
+
+Customers can view their own order history only.
+
+==================================================
+13. ADMIN LOGIN
+==================================================
+
+Create a separate admin login page.
+
+Do not display the admin login prominently.
+
+Add a small ADMIN LOGIN link in the footer or another unobtrusive location.
+
+Admin authentication must use Supabase Email and Password Authentication.
+
+Only explicitly authorized administrator accounts should have admin privileges.
+
+Do not allow normal customers to create administrator accounts.
+
+Use secure server-side authorization and database RLS policies.
+
+==================================================
+14. ADMIN DASHBOARD
+==================================================
+
+Create a separate, professional admin dashboard.
+
+The admin interface can be more detailed than the customer interface.
+
+DASHBOARD OVERVIEW:
+
+Display summary cards:
+
+- Today's Orders.
+- Pending Orders.
+- Accepted Orders.
+- Completed Orders.
+- Total Products.
+- Today's Revenue.
+
+Also display:
+
+- Total inventory.
+- Reserved stock.
+- Available stock.
+- Low-stock products.
+- Out-of-stock products.
+
+ORDERS MANAGEMENT:
+
+Create tabs:
+
+- All Orders.
+- Pending.
+- Accepted.
+- Completed.
+- Cancelled.
+- Expired.
+
+Each order should show:
+
+- Order ID.
+- Customer ID.
+- Product names.
+- Product quantities.
+- Total amount.
+- Order creation time.
+- Acceptance time.
+- Collection deadline.
+- Current order status.
+
+ADMIN ACTIONS:
+
+For pending orders:
+
+- ACCEPT ORDER.
+- REJECT ORDER.
+
+For accepted orders:
+
+- CONFIRM COLLECTION.
+- CANCEL ORDER.
+
+For completed orders:
+
+- View order details.
+
+For cancelled or expired orders:
+
+- View order details and history.
+
+Show confirmation dialogs before sensitive operations.
+
+==================================================
+15. PRODUCT MANAGEMENT
+==================================================
+
+Create a PRODUCT MANAGEMENT section.
+
+The admin must be able to add, edit, deactivate and manage products.
+
+ADD PRODUCT:
+
+Fields:
+
+- Product photograph.
+- Product name.
+- Product description.
+- Pack size.
+- Original price.
+- Selling price.
+- Initial stock quantity.
+- Active/inactive status.
+
+EDIT PRODUCT:
+
+Admin must be able to change:
+
+- Product name.
+- Product photograph.
+- Product description.
+- Pack size.
+- Original price.
+- Selling price.
+- Stock quantity.
+- Availability status.
+
+DELETE PRODUCT:
+
+Allow products to be deactivated.
+
+Do not permanently delete products referenced in previous orders.
+
+Use soft deletion or an is_active field.
+
+IMAGE STORAGE:
+
+Use Supabase Storage.
+
+When the admin uploads a new photograph, update the customer-facing product card automatically.
+
+PRICE MANAGEMENT:
+
+Initially set selling_price to original_price + ₹5.
+
+However, allow the admin to manually change the selling price.
+
+Do not hardcode the ₹5 markup.
+
+IMPORTANT:
+
+When a product is edited, existing orders must retain their original product names and prices.
+
+Use product snapshots in order_items.
+
+==================================================
+16. INVENTORY MANAGEMENT
+==================================================
+
+Create a dedicated inventory management page.
+
+Each product must show:
+
+| Product | Total Stock | Reserved | Available |
+|---|---:|---:|---:|
+| Kurkure | 20 | 2 | 18 |
+| Lays | 15 | 1 | 14 |
+| Bingo | 10 | 0 | 10 |
+
+Admin can:
+
+- Add new stock.
+- Update stock quantities.
+- View low-stock products.
+- View out-of-stock products.
+- View reserved quantities.
+
+When new packets are purchased, the admin can add them to the existing stock.
+
+Do not overwrite active reservations during stock updates.
+
+Use secure server-side inventory functions.
+
+INVENTORY CALCULATION:
+
+Available Stock = Total Stock - Reserved Stock.
+
+When an order is accepted:
+
+Increase reserved_stock.
+
+When an order is completed:
+
+Decrease total_stock and reserved_stock.
+
+When an accepted order is cancelled or expires:
+
+Decrease reserved_stock.
+
+When an order is rejected before acceptance:
+
+Do not change stock.
+
+All inventory modifications must be atomic to prevent overselling.
+
+==================================================
+17. LIVE INVENTORY AND ORDER UPDATES
+==================================================
+
+Use Supabase Realtime.
+
+Whenever an order is:
+
+- Placed.
+- Accepted.
+- Rejected.
+- Cancelled.
+- Completed.
+- Expired.
+
+Update the relevant customer interface and admin dashboard immediately.
+
+Whenever stock changes:
+
+- Update available quantities.
+- Update product cards.
+- Update stock indicators.
+- Disable unavailable products.
+
+Do not require customers to refresh manually.
+
+Ensure realtime subscriptions are properly managed and cleaned up.
+
+==================================================
+18. CUSTOMER MANAGEMENT
+==================================================
+
+Create a customer management section in the admin dashboard.
+
+Display:
+
+- Customer UUID.
+- Account creation date.
+- Number of orders.
+- Completed orders.
+- Cancelled orders.
+- Expired orders.
+- Account status.
+
+Allow the admin to block or unblock customers.
+
+If a customer is blocked, prevent them from placing new orders.
+
+Display:
+
+"Your account has temporarily been restricted. Please contact the NightBite team."
+
+Blocking a customer must not delete existing order history.
+
+==================================================
+19. DATABASE STRUCTURE
+==================================================
+
+Create the following Supabase PostgreSQL tables.
+
+A. USERS
+
+- id (UUID, linked to Supabase Auth).
+- created_at.
+- is_blocked.
+
+B. ADMINS
+
+- id.
+- auth_user_id.
+- created_at.
+
+C. PRODUCTS
+
+- id.
+- name.
+- description.
+- pack_size.
+- image_url.
+- original_price.
+- selling_price.
+- total_stock.
+- reserved_stock.
+- category_id (optional, for internal product organization).
+- is_active.
+- created_at.
+- updated_at.
+
+D. ORDERS
+
+- id.
+- order_number.
+- user_id.
+- total_amount.
+- status.
+- created_at.
+- accepted_at.
+- collection_deadline.
+- collected_at.
+- cancelled_at.
+- expired_at.
+
+E. ORDER_ITEMS
+
+- id.
+- order_id.
+- product_id.
+- product_name_snapshot.
+- product_image_snapshot.
+- pack_size_snapshot.
+- unit_price_snapshot.
+- quantity.
+- subtotal.
+
+F. DAILY_ORDER_TRACKING
+
+- id.
+- user_id.
+- order_id.
+- order_date.
+- created_at.
+
+Add appropriate:
+
+- Primary keys.
+- Foreign keys.
+- Unique constraints.
+- Database indexes.
+- Check constraints.
+- Appropriate timestamps.
+
+Do not expose internal database operations directly to customers.
+
+==================================================
+20. SECURITY AND ROW LEVEL SECURITY
+==================================================
+
+Enable Row Level Security on all relevant tables.
+
+CUSTOMER PERMISSIONS:
+
+Customers can:
+
+- Read active products.
+- Read their own orders.
+- Read their own order items.
+- Create orders through secure database functions.
+- Read their own daily order status.
+
+Customers cannot:
+
+- Modify stock.
+- Modify prices.
+- Change order statuses.
+- Modify collection timestamps.
+- Access other customers' private orders.
+- Modify admin accounts.
+- Change their own blocked status.
+
+ADMIN PERMISSIONS:
+
+Authorized admins can:
+
+- Manage products.
+- Manage inventory.
+- Manage product images.
+- Manage orders.
+- Accept and reject orders.
+- Confirm collections.
+- Cancel accepted orders.
+- Manage customers.
+- View sales statistics.
+
+IMPORTANT:
+
+Never rely on hidden frontend buttons for security.
+
+Enforce permissions through database policies and secure server-side functions.
+
+==================================================
+21. ORDER AND INVENTORY BUSINESS RULES
+==================================================
+
+These rules are non-negotiable:
+
+1. One order per customer per calendar day.
+2. Cancelling an order does not reset the daily limit.
+3. Deleting an order does not reset the daily limit.
+4. Completing an order does not reset the daily limit.
+5. Rejected orders count toward the daily limit.
+6. The collection countdown starts only after admin acceptance.
+7. The collection period is exactly 15 minutes.
+8. Inventory is reserved only after admin acceptance.
+9. Inventory is permanently deducted only after collection confirmation.
+10. Expired accepted orders release reserved inventory.
+11. Cancelled accepted orders release reserved inventory.
+12. Pending orders do not reserve stock.
+13. All inventory operations must be atomic.
+14. Use IST for daily ordering restrictions.
+15. Customers cannot manipulate order statuses.
+16. Admin product edits must reflect across the customer application.
+17. Historical orders must retain their original prices and product details.
+18. Customer authentication must persist across application sessions whenever the anonymous session is available.
+
+==================================================
+22. MOBILE RESPONSIVENESS
+==================================================
+
+The application must be designed primarily for smartphones.
+
+Requirements:
+
+- Two-column product grid.
+- Touch-friendly ADD buttons.
+- Compact product cards.
+- Fixed bottom navigation.
+- No horizontal scrolling.
+- Proper spacing.
+- Accessible search bar.
+- Easily accessible cart.
+- Responsive checkout.
+- Properly scaled images.
+- No overlapping elements.
+
+Also support desktop and tablet screens.
+
+The mobile experience should be prioritized over desktop.
+
+==================================================
+23. APPLICATION STRUCTURE
+==================================================
+
+CUSTOMER APPLICATION:
+
+1. Welcome / Guest Login.
+2. Home / Marketplace.
+3. Search.
+4. Cart.
+5. Checkout.
+6. Order Confirmation.
+7. Active Order Tracking.
+8. My Orders.
+
+ADMIN APPLICATION:
+
+1. Admin Login.
+2. Dashboard.
+3. Order Management.
+4. Product Management.
+5. Add Product.
+6. Edit Product.
+7. Inventory Management.
+8. Customer Management.
+9. Sales Overview.
+
+Keep the customer and admin interfaces visually separate.
+
+==================================================
+24. TESTING REQUIREMENTS
+==================================================
+
+Before declaring the application complete, test these scenarios.
+
+TEST 1: SIMULTANEOUS ORDERS
+
+Two customers attempt to order the last available packet.
+
+Expected:
+Only one order can be accepted and reserve that packet.
+
+TEST 2: DAILY ORDER LIMIT
+
+A customer places an order and cancels it.
+
+Expected:
+The customer cannot order again that day.
+
+TEST 3: COMPLETED ORDER
+
+A customer collects an order.
+
+Expected:
+The customer cannot place another order that day.
+
+TEST 4: ADMIN ACCEPTANCE
+
+Admin accepts a pending order.
+
+Expected:
+Inventory is reserved and the 15-minute countdown begins.
+
+TEST 5: ORDER EXPIRATION
+
+Customer does not collect the order.
+
+Expected:
+Order expires automatically and reserved stock is released.
+
+TEST 6: PRODUCT IMAGE EDITING
+
+Admin changes a product photograph.
+
+Expected:
+The new photograph appears on the customer homepage.
+
+TEST 7: PRICE EDITING
+
+Admin changes the product selling price.
+
+Expected:
+The updated price appears throughout the application, while historical order prices remain unchanged.
+
+TEST 8: SECURITY
+
+Customer attempts to modify stock or order status.
+
+Expected:
+The database rejects unauthorized modifications.
+
+TEST 9: SESSION PERSISTENCE
+
+Customer refreshes the application.
+
+Expected:
+Existing authentication and daily ordering restrictions remain intact.
+
+TEST 10: MIDNIGHT RESET
+
+The date changes at midnight IST.
+
+Expected:
+Customer becomes eligible to place their next daily order.
+
+==================================================
+25. FINAL DESIGN EXPECTATIONS
+==================================================
+
+The CUSTOMER INTERFACE is the highest priority.
+
+It must look like a clean, real-world shopping application.
+
+The customer should be able to:
+
+1. Open the application.
+2. Continue as Guest.
+3. Search for Kurkure.
+4. Click ADD.
+5. Open the cart.
+6. Place an order.
+
+The entire process should take only a few seconds.
+
+Do not clutter the customer homepage with admin functionality.
+
+Do not add unnecessary categories, banners, recommendations or promotional sections.
+
+The ADMIN DASHBOARD should prioritize operational efficiency and provide complete control over products, prices, stock and orders.
+
+==================================================
+26. FINAL DEVELOPMENT INSTRUCTIONS
+==================================================
+
+Build the complete application with:
+
+- Fully functional frontend.
+- Supabase authentication.
+- PostgreSQL database.
+- Database migrations.
+- Row Level Security policies.
+- Secure database functions.
+- Product image storage.
+- Live inventory synchronization.
+- Order management.
+- Admin dashboard.
+- Product management.
+- Inventory management.
+- Customer management.
+- Automatic order expiration.
+- Responsive mobile interface.
+
+Do not build a static prototype.
+
+Do not leave buttons non-functional.
+
+Do not use mock data after Supabase integration.
+
+Do not hardcode products.
+
+All products, images, prices and quantities must come from the database.
+
+If Supabase credentials are unavailable, prepare the complete integration structure and clearly identify the required environment variables.
+
+Build the application in a maintainable, modular architecture.
+
+Prioritize security, reliability, usability and simplicity.
+
+FINAL GOAL:
+
+Create NightBite as a real, operational hostel snack marketplace that can be used by actual students.
+
+The customer interface should be as simple as possible.
+
+The admin interface should provide complete business control.
+
+The entire system must work reliably with real customers, real orders and real inventory.
