@@ -79,8 +79,6 @@ ALTER TABLE public.daily_order_tracking
 
 ALTER TABLE public.daily_order_tracking DROP CONSTRAINT IF EXISTS daily_order_tracking_user_date_unique;
 ALTER TABLE public.daily_order_tracking DROP CONSTRAINT IF EXISTS daily_order_tracking_user_store_date_unique;
-ALTER TABLE public.daily_order_tracking
-  ADD CONSTRAINT daily_order_tracking_user_store_date_unique UNIQUE (user_id, store_id, order_date);
 
 CREATE INDEX IF NOT EXISTS idx_daily_order_tracking_user_store_date
   ON public.daily_order_tracking (user_id, store_id, order_date);
@@ -359,11 +357,13 @@ DECLARE
   v_now timestamptz := now();
   v_ist_date date := (v_now AT TIME ZONE 'Asia/Kolkata')::date;
   v_is_blocked boolean := false;
-  v_today_order_id uuid := NULL;
+  v_active_order_id uuid := NULL;
 BEGIN
   IF NOT public.is_valid_store(p_store_id) THEN
     RAISE EXCEPTION 'INVALID_STORE: Unknown store selected.';
   END IF;
+
+  PERFORM public.expire_overdue_orders();
 
   IF v_uid IS NOT NULL THEN
     SELECT COALESCE(sc.is_blocked, false)
@@ -371,10 +371,13 @@ BEGIN
     FROM public.store_customers sc
     WHERE sc.user_id = v_uid AND sc.store_id = p_store_id;
 
-    SELECT d.order_id
-    INTO v_today_order_id
-    FROM public.daily_order_tracking d
-    WHERE d.user_id = v_uid AND d.store_id = p_store_id AND d.order_date = v_ist_date
+    SELECT o.id
+    INTO v_active_order_id
+    FROM public.orders o
+    WHERE o.user_id = v_uid
+      AND o.store_id = p_store_id
+      AND o.status IN ('PENDING', 'ACCEPTED')
+    ORDER BY o.created_at DESC
     LIMIT 1;
   END IF;
 
@@ -382,8 +385,10 @@ BEGIN
     'server_now', v_now,
     'ist_date', v_ist_date,
     'is_blocked', COALESCE(v_is_blocked, false),
-    'has_ordered_today', v_today_order_id IS NOT NULL,
-    'today_order_id', v_today_order_id
+    'has_active_order', v_active_order_id IS NOT NULL,
+    'active_order_id', v_active_order_id,
+    'has_ordered_today', v_active_order_id IS NOT NULL,
+    'today_order_id', v_active_order_id
   );
 END;
 $$;
@@ -747,6 +752,8 @@ BEGIN
     RAISE EXCEPTION 'EMPTY_CART: Your cart is empty.';
   END IF;
 
+  PERFORM public.expire_overdue_orders();
+
   INSERT INTO public.users (id)
   VALUES (v_uid)
   ON CONFLICT (id) DO NOTHING;
@@ -765,10 +772,12 @@ BEGIN
   END IF;
 
   IF EXISTS (
-    SELECT 1 FROM public.daily_order_tracking d
-    WHERE d.user_id = v_uid AND d.store_id = p_store_id AND d.order_date = v_ist_date
+    SELECT 1 FROM public.orders o
+    WHERE o.user_id = v_uid
+      AND o.store_id = p_store_id
+      AND o.status IN ('PENDING', 'ACCEPTED')
   ) THEN
-    RAISE EXCEPTION 'DAILY_LIMIT_REACHED: You''ve already placed your order for tonight at this store! You can order again tomorrow.';
+    RAISE EXCEPTION 'ACTIVE_ORDER_EXISTS: You already have an active order in progress. You can place a new order once it is delivered or cancelled.';
   END IF;
 
   CREATE TEMP TABLE tmp_requested_items (

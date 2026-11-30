@@ -100,6 +100,8 @@ export interface ServerStatus {
   server_now: string;
   ist_date: string;
   is_blocked: boolean;
+  has_active_order?: boolean;
+  active_order_id?: string | null;
   has_ordered_today: boolean;
   today_order_id: string | null;
 }

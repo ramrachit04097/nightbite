@@ -22,10 +22,11 @@ import { ProductImage } from '../ProductImage';
 
 interface CartAndCheckoutProps {
   selectedStore: StoreId;
+  initialStep?: 'cart' | 'checkout';
   products: Product[];
   cartQuantities: Record<string, number>;
   isBlocked: boolean;
-  hasOrderedToday: boolean;
+  hasActiveOrder: boolean;
   onIncrementItem: (product: Product) => void;
   onDecrementItem: (productId: string) => void;
   onContinueShopping: () => void;
@@ -37,10 +38,11 @@ const MAX_PER_PRODUCT = 5;
 
 export function CartAndCheckout({
   selectedStore,
+  initialStep = 'cart',
   products,
   cartQuantities,
   isBlocked,
-  hasOrderedToday,
+  hasActiveOrder,
   onIncrementItem,
   onDecrementItem,
   onContinueShopping,
@@ -48,10 +50,6 @@ export function CartAndCheckout({
   onViewMyOrders,
 }: CartAndCheckoutProps) {
   const activeStore = getStoreConfig(selectedStore);
-  const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [confirmedOrder, setConfirmedOrder] = useState<PlaceOrderResult | null>(null);
 
   const productMap = new Map(products.map((p) => [p.id, p]));
   const cartEntries = Object.entries(cartQuantities)
@@ -78,6 +76,15 @@ export function CartAndCheckout({
   );
   const belowMinItems = totalItems < MIN_CART_ITEMS;
   const itemsNeeded = Math.max(0, MIN_CART_ITEMS - totalItems);
+
+  const canDirectCheckout =
+    !isBlocked && !hasActiveOrder && hardStockIssues.length === 0 && !belowMinItems;
+  const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>(() =>
+    initialStep === 'checkout' && canDirectCheckout ? 'checkout' : 'cart',
+  );
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmedOrder, setConfirmedOrder] = useState<PlaceOrderResult | null>(null);
 
   const handleConfirmOrder = async () => {
     setError(null);
@@ -248,15 +255,24 @@ export function CartAndCheckout({
           </div>
         )}
 
-        {!isBlocked && hasOrderedToday && (
+        {!isBlocked && hasActiveOrder && (
           <div
             role="status"
-            className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-900"
+            className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-900"
           >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>
-              You&apos;ve already placed your order for tonight! You can order again tomorrow.
-            </span>
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                You already have an active order in progress. You can place a new order once it is delivered or cancelled.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onViewMyOrders}
+              className="shrink-0 rounded-md border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              View Order
+            </button>
           </div>
         )}
 
@@ -399,7 +415,7 @@ export function CartAndCheckout({
 
             <button
               type="button"
-              disabled={isBlocked || hasOrderedToday || hardStockIssues.length > 0 || belowMinItems}
+              disabled={isBlocked || hasActiveOrder || hardStockIssues.length > 0 || belowMinItems}
               onClick={() => {
                 setError(null);
                 setStep('checkout');
@@ -459,7 +475,7 @@ export function CartAndCheckout({
             <button
               type="button"
               disabled={
-                submitting || isBlocked || hasOrderedToday || hardStockIssues.length > 0 || belowMinItems
+                submitting || isBlocked || hasActiveOrder || hardStockIssues.length > 0 || belowMinItems
               }
               onClick={handleConfirmOrder}
               className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#0F5132] px-4 text-sm font-semibold tracking-wide text-white transition-colors hover:bg-[#0B3D26] disabled:cursor-not-allowed disabled:opacity-50"

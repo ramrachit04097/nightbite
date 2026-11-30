@@ -25,6 +25,7 @@ interface CustomerMarketplaceProps {
   onIncrementItem: (product: Product) => void;
   onDecrementItem: (productId: string) => void;
   onOpenCart: () => void;
+  onOpenCheckout: () => void;
 }
 
 const MAX_PER_PRODUCT = 5;
@@ -42,6 +43,7 @@ export function CustomerMarketplace({
   onIncrementItem,
   onDecrementItem,
   onOpenCart,
+  onOpenCheckout,
 }: CustomerMarketplaceProps) {
   const activeStore = getStoreConfig(selectedStore);
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -97,10 +99,7 @@ export function CustomerMarketplace({
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-3">
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-medium text-[#0F5132]">
-            {activeStore.name} · Self pickup at the designated room
-          </p>
+        <div className="mb-3 flex items-center justify-between">
           <StoreSelector
             compact
             selectedStore={selectedStore}
@@ -139,10 +138,7 @@ export function CustomerMarketplace({
             <h1 id="snacks-heading" className="font-display text-base font-bold text-neutral-900">
               Snacks &amp; More
             </h1>
-            <p className="text-xs text-neutral-500">
-              Your favourites, just a few taps away.
-            </p>
-            <p className="mt-2.5 rounded-lg border border-emerald-200/80 bg-emerald-50/60 px-3 py-2 text-xs font-medium text-neutral-700">
+            <p className="mt-2 rounded-lg border border-emerald-200/80 bg-emerald-50/60 px-3 py-2 text-xs font-medium text-neutral-700">
               🔄 Items may be restocked if an order is cancelled. Keep checking the store for availability!
             </p>
           </div>
@@ -324,7 +320,7 @@ export function CustomerMarketplace({
 
         {/* Clean Footer */}
         <footer className="mt-8 border-t border-neutral-100 py-4 text-center text-xs text-neutral-400">
-          NightBite · {activeStore.name} · Self pickup at the designated room
+          NightBite · Self pickup at the designated room
         </footer>
       </main>
 
@@ -349,10 +345,11 @@ export function CustomerMarketplace({
             )}
             <button
               type="button"
-              onClick={onOpenCart}
-              className="shrink-0 rounded-md bg-[#0F5132] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B3D26]"
+              disabled={totalCartItems < MIN_CART_ITEMS}
+              onClick={onOpenCheckout}
+              className="shrink-0 rounded-md bg-[#0F5132] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0B3D26] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              View Cart
+              Checkout
             </button>
           </div>
         </div>

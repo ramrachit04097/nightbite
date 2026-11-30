@@ -87,6 +87,7 @@ export default function App() {
   const [guestError, setGuestError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<CustomerTab>('home');
+  const [cartInitialStep, setCartInitialStep] = useState<'cart' | 'checkout'>('cart');
   const [searchQuery, setSearchQuery] = useState('');
   const [products, setProducts] = useState<Product[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(false);
@@ -873,7 +874,10 @@ export default function App() {
           activeTab={activeTab}
           cartCount={totalCartItems}
           hasActiveOrder={hasActiveOrder}
-          onSelectTab={setActiveTab}
+          onSelectTab={(tab) => {
+            if (tab === 'cart') setCartInitialStep('cart');
+            setActiveTab(tab);
+          }}
         />
         {pickupPopup}
         <OfflineIndicator />
@@ -897,17 +901,25 @@ export default function App() {
           onSignOut={handleAdminSignOut}
           onIncrementItem={handleIncrementCart}
           onDecrementItem={handleDecrementCart}
-          onOpenCart={() => setActiveTab('cart')}
+          onOpenCart={() => {
+            setCartInitialStep('cart');
+            setActiveTab('cart');
+          }}
+          onOpenCheckout={() => {
+            setCartInitialStep('checkout');
+            setActiveTab('cart');
+          }}
         />
       )}
 
       {activeTab === 'cart' && (
         <CartAndCheckout
           selectedStore={selectedStore}
+          initialStep={cartInitialStep}
           products={products}
           cartQuantities={cartQuantities}
           isBlocked={Boolean(serverStatus?.is_blocked)}
-          hasOrderedToday={Boolean(serverStatus?.has_ordered_today)}
+          hasActiveOrder={hasActiveOrder || Boolean(serverStatus?.has_active_order)}
           onIncrementItem={handleIncrementCart}
           onDecrementItem={handleDecrementCart}
           onContinueShopping={() => setActiveTab('home')}
@@ -935,7 +947,10 @@ export default function App() {
         activeTab={activeTab}
         cartCount={totalCartItems}
         hasActiveOrder={hasActiveOrder}
-        onSelectTab={setActiveTab}
+        onSelectTab={(tab) => {
+          if (tab === 'cart') setCartInitialStep('cart');
+          setActiveTab(tab);
+        }}
       />
       {pickupPopup}
       <OfflineIndicator />
