@@ -6,6 +6,7 @@ import type {
   PlaceOrderResult,
   Product,
   ServerStatus,
+  StoreStatus,
 } from '../types/database';
 import { toCanonicalStorageUrl } from '../utils/format';
 
@@ -100,6 +101,48 @@ export async function expireOverdueOrders(): Promise<number> {
   const { data, error } = await client.rpc('expire_overdue_orders');
   if (error) throw new Error(error.message);
   return Number(data ?? 0);
+}
+
+export async function fetchStoreStatus(): Promise<StoreStatus> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('get_store_status');
+  if (error) {
+    if (error.message.includes('get_store_status') || error.message.includes('app_settings')) {
+      return { is_open: true, closed_message: '' };
+    }
+    throw new Error(error.message);
+  }
+  const payload = (data ?? {}) as Partial<StoreStatus>;
+  return {
+    is_open: payload.is_open ?? true,
+    closed_message: payload.closed_message ?? '',
+    updated_at: payload.updated_at,
+  };
+}
+
+export async function setStoreStatusAdmin(
+  isOpen: boolean,
+  closedMessage = '',
+): Promise<StoreStatus> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_set_store_status', {
+    p_is_open: isOpen,
+    p_closed_message: closedMessage.trim(),
+  });
+  if (error) {
+    if (error.message.includes('admin_set_store_status') || error.message.includes('app_settings')) {
+      throw new Error(
+        'Database update required: run supabase/migrations/003_store_status.sql in your Supabase SQL Editor.',
+      );
+    }
+    throw new Error(error.message);
+  }
+  const payload = (data ?? {}) as Partial<StoreStatus>;
+  return {
+    is_open: payload.is_open ?? isOpen,
+    closed_message: payload.closed_message ?? '',
+    updated_at: payload.updated_at,
+  };
 }
 
 // ============================================================================

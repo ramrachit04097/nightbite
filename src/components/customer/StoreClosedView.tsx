@@ -1,0 +1,78 @@
+import { Moon, ReceiptText, User } from 'lucide-react';
+import { NightBiteLogo } from '../NightBiteLogo';
+
+interface StoreClosedViewProps {
+  customerUserId: string;
+  closedMessage: string;
+  hasActiveOrder: boolean;
+  onViewOrders: () => void;
+}
+
+export function StoreClosedView({
+  customerUserId,
+  closedMessage,
+  hasActiveOrder,
+  onViewOrders,
+}: StoreClosedViewProps) {
+  const shortId = customerUserId ? customerUserId.slice(0, 8) : 'guest';
+  const trimmedMessage = closedMessage.trim();
+
+  return (
+    <div className="min-h-screen bg-white pb-24">
+      <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
+          <NightBiteLogo size="sm" />
+          <div className="flex items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-xs text-neutral-700">
+            <div className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0F5132] text-white">
+              <User className="w-3 h-3" />
+            </div>
+            <span className="font-mono font-medium text-[11px] text-neutral-800">
+              #{shortId}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-md px-4 pt-12">
+        <div className="rounded-xl border border-red-200 bg-red-50/50 p-6 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-700">
+            <Moon className="w-6 h-6" aria-hidden="true" />
+          </div>
+
+          <h1 className="mt-4 font-display text-xl font-bold text-neutral-900">
+            Store is Closed
+          </h1>
+          <p className="mt-1 text-xs font-medium text-red-700">
+            Ordering is currently paused by the NightBite team.
+          </p>
+
+          {trimmedMessage ? (
+            <div className="mt-5 rounded-lg border border-neutral-200 bg-white p-4 text-left">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
+                Message from NightBite
+              </p>
+              <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-neutral-800">
+                {trimmedMessage}
+              </p>
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-neutral-600">
+              Please check back later when the store reopens.
+            </p>
+          )}
+
+          {hasActiveOrder && (
+            <button
+              type="button"
+              onClick={onViewOrders}
+              className="mt-6 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#0F5132] px-4 text-xs font-semibold text-white hover:bg-[#0B3D26]"
+            >
+              <ReceiptText className="w-4 h-4" aria-hidden="true" />
+              <span>View Active Order</span>
+            </button>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}

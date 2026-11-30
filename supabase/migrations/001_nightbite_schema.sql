@@ -1058,3 +1058,93 @@ BEGIN
 END;
 $$;
 
+DROP POLICY IF EXISTS "Anyone can read store_status setting" ON public.app_settings;
+CREATE POLICY "Anyone can read store_status setting"
+  ON public.app_settings FOR SELECT
+  TO anon, authenticated
+  USING (key = 'store_status');
+
+INSERT INTO public.app_settings (key, value)
+VALUES ('store_status', '{"is_open": true, "closed_message": ""}'::jsonb)
+ON CONFLICT (key) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION public.get_store_status()
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_row public.app_settings;
+BEGIN
+  SELECT * INTO v_row
+  FROM public.app_settings
+  WHERE key = 'store_status';
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object(
+      'is_open', true,
+      'closed_message', '',
+      'updated_at', now()
+    );
+  END IF;
+
+  RETURN jsonb_build_object(
+    'is_open', COALESCE((v_row.value->>'is_open')::boolean, true),
+    'closed_message', COALESCE(v_row.value->>'closed_message', ''),
+    'updated_at', v_row.updated_at
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_set_store_status(
+  p_is_open boolean,
+  p_closed_message text DEFAULT ''
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_now timestamptz := now();
+  v_msg text := COALESCE(trim(p_closed_message), '');
+  v_payload jsonb;
+BEGIN
+  IF NOT public.is_admin() THEN
+    RAISE EXCEPTION 'UNAUTHORIZED: Admin privileges required.';
+  END IF;
+
+  IF p_is_open THEN
+    v_msg := '';
+  END IF;
+
+  v_payload := jsonb_build_object(
+    'is_open', p_is_open,
+    'closed_message', v_msg
+  );
+
+  INSERT INTO public.app_settings (key, value, updated_at)
+  VALUES ('store_status', v_payload, v_now)
+  ON CONFLICT (key)
+  DO UPDATE SET value = v_payload, updated_at = v_now;
+
+  RETURN jsonb_build_object(
+    'is_open', p_is_open,
+    'closed_message', v_msg,
+    'updated_at', v_now
+  );
+END;
+$$;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    BEGIN
+      ALTER PUBLICATION supabase_realtime ADD TABLE public.app_settings;
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END;
+  END IF;
+END;
+$$;
+

@@ -1,10 +1,12 @@
-import { Loader2, AlertCircle } from 'lucide-react';
+import { AlertCircle, Loader2, Moon } from 'lucide-react';
+import type { StoreStatus } from '../../types/database';
 import { NightBiteLogo } from '../NightBiteLogo';
 
 interface GuestWelcomeScreenProps {
   isConfigured: boolean;
   loading: boolean;
   error: string | null;
+  storeStatus: StoreStatus;
   onContinueAsGuest: () => void;
   onOpenAdminLogin: () => void;
 }
@@ -13,9 +15,13 @@ export function GuestWelcomeScreen({
   isConfigured,
   loading,
   error,
+  storeStatus,
   onContinueAsGuest,
   onOpenAdminLogin,
 }: GuestWelcomeScreenProps) {
+  const isClosed = !storeStatus.is_open;
+  const closedMessage = storeStatus.closed_message.trim();
+
   return (
     <div className="min-h-screen bg-white flex flex-col justify-between px-5 py-8">
       <div className="h-4" />
@@ -27,6 +33,26 @@ export function GuestWelcomeScreen({
             Late night cravings? We&apos;ve got you.
           </h1>
 
+          {isClosed && (
+            <div
+              role="status"
+              className="mt-5 w-full rounded-lg border border-red-200 bg-red-50/70 p-4"
+            >
+              <div className="flex items-center gap-2 text-red-800">
+                <Moon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <p className="font-display text-sm font-bold">Store is Closed</p>
+              </div>
+              {closedMessage ? (
+                <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-neutral-800">
+                  {closedMessage}
+                </p>
+              ) : (
+                <p className="mt-1.5 text-xs leading-relaxed text-red-700">
+                  Ordering is currently paused. Please check back soon.
+                </p>
+              )}
+            </div>
+          )}
 
           {!isConfigured && (
             <div className="mt-5 w-full rounded-lg border border-amber-300 bg-amber-50 p-4 text-xs leading-relaxed text-amber-950">
@@ -52,10 +78,12 @@ export function GuestWelcomeScreen({
           <button
             type="button"
             onClick={onContinueAsGuest}
-            disabled={loading || !isConfigured}
+            disabled={loading || !isConfigured || isClosed}
             className="mt-7 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#0F5132] px-5 text-sm font-semibold tracking-wide text-white transition-colors hover:bg-[#0B3D26] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {loading ? (
+            {isClosed ? (
+              <span>STORE CLOSED</span>
+            ) : loading ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                 <span>CONNECTING...</span>

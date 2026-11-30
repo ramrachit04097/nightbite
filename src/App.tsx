@@ -8,6 +8,7 @@ import {
   fetchActiveProducts,
   fetchCartItems,
   fetchCustomerOrders,
+  fetchStoreStatus,
   getServerStatus,
   placeCustomerOrder,
   signInAdmin,
@@ -15,7 +16,13 @@ import {
   signOut,
   upsertCartItem,
 } from './services/nightbiteApi';
-import { OrderStatus, type Order, type Product, type ServerStatus } from './types/database';
+import {
+  OrderStatus,
+  type Order,
+  type Product,
+  type ServerStatus,
+  type StoreStatus,
+} from './types/database';
 import { extractErrorMessage, getAvailableStock, getISTDateString } from './utils/format';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { AdminLoginScreen } from './components/admin/AdminLoginScreen';
@@ -24,6 +31,7 @@ import { CartAndCheckout } from './components/customer/CartAndCheckout';
 import { CustomerMarketplace } from './components/customer/CustomerMarketplace';
 import { CustomerOrders } from './components/customer/CustomerOrders';
 import { GuestWelcomeScreen } from './components/customer/GuestWelcomeScreen';
+import { StoreClosedView } from './components/customer/StoreClosedView';
 
 type AppRoute = 'customer' | 'admin-login' | 'admin-dashboard';
 
@@ -53,6 +61,10 @@ export default function App() {
   const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [cartQuantities, setCartQuantities] = useState<Record<string, number>>({});
+  const [storeStatus, setStoreStatus] = useState<StoreStatus>({
+    is_open: true,
+    closed_message: '',
+  });
 
   const navigate = useCallback((nextRoute: AppRoute) => {
     const path =
@@ -169,8 +181,13 @@ export default function App() {
         return;
       }
 
-      const { data } = await client.auth.getSession();
-      const sessionUser = data.session?.user;
+      const [sessionRes, initialStoreStatus] = await Promise.all([
+        client.auth.getSession(),
+        fetchStoreStatus().catch(() => ({ is_open: true, closed_message: '' })),
+      ]);
+      setStoreStatus(initialStoreStatus);
+
+      const sessionUser = sessionRes.data.session?.user;
       if (sessionUser) {
         const isAdmin = await checkIsAdmin();
         if (isAdmin) {
@@ -223,6 +240,60 @@ export default function App() {
       unsubscribe?.();
     };
   }, [checkAndInitSession]);
+
+  // Global live store status sync for ALL visitors (before & after guest login)
+  useEffect(() => {
+    const client = getSupabase();
+    if (!supabaseReady || !client || route !== 'customer') return;
+
+    const syncStoreStatus = () => {
+      void fetchStoreStatus()
+        .then((nextStatus) => {
+          setStoreStatus(nextStatus);
+        })
+        .catch(() => {
+          // Keep current state on transient failure
+        });
+    };
+
+    const storeChannel = client
+      .channel('nightbite-store-status-live')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'app_settings',
+          filter: 'key=eq.store_status',
+        },
+        () => {
+          syncStoreStatus();
+        },
+      )
+      .subscribe();
+
+    const storePoll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        syncStoreStatus();
+      }
+    }, 2500);
+
+    const onStoreFocus = () => {
+      if (document.visibilityState === 'visible') {
+        syncStoreStatus();
+      }
+    };
+
+    window.addEventListener('focus', onStoreFocus);
+    document.addEventListener('visibilitychange', onStoreFocus);
+
+    return () => {
+      window.clearInterval(storePoll);
+      window.removeEventListener('focus', onStoreFocus);
+      document.removeEventListener('visibilitychange', onStoreFocus);
+      void client.removeChannel(storeChannel);
+    };
+  }, [supabaseReady, route]);
 
   // Customer live updates: Supabase Realtime + resilient foreground polling fallback
   useEffect(() => {
@@ -454,6 +525,7 @@ export default function App() {
         isConfigured={supabaseReady}
         loading={guestLoading}
         error={guestError}
+        storeStatus={storeStatus}
         onContinueAsGuest={handleContinueAsGuest}
         onOpenAdminLogin={() => navigate('admin-login')}
       />
@@ -464,6 +536,26 @@ export default function App() {
   const hasActiveOrder = orders.some(
     (o) => o.status === OrderStatus.PENDING || o.status === OrderStatus.ACCEPTED,
   );
+
+  // When store is closed, show live closed screen with admin message (still allow viewing Orders tab)
+  if (!storeStatus.is_open && activeTab !== 'orders') {
+    return (
+      <>
+        <StoreClosedView
+          customerUserId={customerUserId}
+          closedMessage={storeStatus.closed_message}
+          hasActiveOrder={hasActiveOrder}
+          onViewOrders={() => setActiveTab('orders')}
+        />
+        <BottomNav
+          activeTab={activeTab}
+          cartCount={totalCartItems}
+          hasActiveOrder={hasActiveOrder}
+          onSelectTab={setActiveTab}
+        />
+      </>
+    );
+  }
 
   return (
     <>

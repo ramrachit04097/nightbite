@@ -68,6 +68,12 @@ export interface ServerStatus {
   today_order_id: string | null;
 }
 
+export interface StoreStatus {
+  is_open: boolean;
+  closed_message: string;
+  updated_at?: string;
+}
+
 export interface CartItem {
   product_id: string;
   quantity: number;
