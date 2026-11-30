@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { getSupabase, initSupabase, resetSupabaseInit } from './lib/supabase';
+import { getSupabase, initSupabase } from './lib/supabase';
 import {
   checkIsAdmin,
   ensureCustomerProfile,
@@ -24,7 +24,6 @@ import { CartAndCheckout } from './components/customer/CartAndCheckout';
 import { CustomerMarketplace } from './components/customer/CustomerMarketplace';
 import { CustomerOrders } from './components/customer/CustomerOrders';
 import { GuestWelcomeScreen } from './components/customer/GuestWelcomeScreen';
-import { SupabaseSetupModal } from './components/SupabaseSetupModal';
 
 type AppRoute = 'customer' | 'admin-login' | 'admin-dashboard';
 

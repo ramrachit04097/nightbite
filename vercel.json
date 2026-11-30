@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/sb/(.*)",
+      "destination": "https://ubdbelkeezmjiiiugoma.supabase.co/$1"
+    },
+    {
+      "source": "/((?!sb/|api/|assets/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
