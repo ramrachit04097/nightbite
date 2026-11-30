@@ -1,7 +1,9 @@
-import { Minus, Plus, Search, ShoppingBag, User, X } from 'lucide-react';
+import { Clock, Minus, Plus, Search, ShoppingBag, User, X } from 'lucide-react';
 import { getStoreConfig, type Product, type StoreId } from '../../types/database';
 import {
   formatINR,
+  formatReopenCountdown,
+  formatReopenTime,
   getAvailableStock,
   getEffectiveMinCartItems,
   sortProductsByAvailability,
@@ -21,6 +23,8 @@ interface CustomerMarketplaceProps {
   cartQuantities: Record<string, number>;
   totalCartItems: number;
   customerUserId: string;
+  closeAt?: string | null;
+  serverNowMs?: number;
   onSignOut: () => void;
   onIncrementItem: (product: Product) => void;
   onDecrementItem: (productId: string) => void;
@@ -40,6 +44,8 @@ export function CustomerMarketplace({
   cartQuantities,
   totalCartItems,
   customerUserId,
+  closeAt,
+  serverNowMs = Date.now(),
   onIncrementItem,
   onDecrementItem,
   onOpenCart,
@@ -61,8 +67,27 @@ export function CustomerMarketplace({
 
   const shortId = customerUserId ? customerUserId.slice(0, 8) : 'guest';
 
+  const scheduledCloseMs = closeAt ? new Date(closeAt).getTime() : NaN;
+  const hasScheduledClose = !Number.isNaN(scheduledCloseMs) && scheduledCloseMs > serverNowMs;
+  const closeCountdown = hasScheduledClose ? formatReopenCountdown(closeAt!, serverNowMs) : null;
+  const closeTimeLabel = hasScheduledClose ? formatReopenTime(closeAt!, serverNowMs) : null;
+
   return (
     <div className={`min-h-screen bg-white ${totalCartItems > 0 ? 'pb-32' : 'pb-20'}`}>
+      {/* Scheduled Close Alert Banner */}
+      {hasScheduledClose && closeCountdown && closeTimeLabel && !closeCountdown.isDone && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900 text-center flex items-center justify-center gap-2">
+          <Clock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+          <span>
+            Store scheduled to close at <strong>{closeTimeLabel.dateTimeLabel}</strong> (
+            <span className="font-display font-bold tabular-nums">
+              {closeCountdown.label}
+            </span>{' '}
+            left)
+          </span>
+        </div>
+      )}
+
       {/* Compact Sticky Top Header with User Logo & Generated ID */}
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">

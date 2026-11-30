@@ -120,6 +120,14 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
   const [scheduledDateTime, setScheduledDateTime] = useState(() =>
     toLocalDateTimeInputValue(new Date(Date.now() + 60 * 60 * 1000)),
   );
+  const [scheduleCloseModalOpen, setScheduleCloseModalOpen] = useState(false);
+  const [closeScheduleMode, setCloseScheduleMode] = useState<'duration' | 'schedule'>('duration');
+  const [closeTimerHours, setCloseTimerHours] = useState('1');
+  const [closeTimerMinutes, setCloseTimerMinutes] = useState('0');
+  const [scheduledCloseDateTime, setScheduledCloseDateTime] = useState(() =>
+    toLocalDateTimeInputValue(new Date(Date.now() + 60 * 60 * 1000)),
+  );
+  const [closeNoticeMessage, setCloseNoticeMessage] = useState('');
   const [pickupModalOpen, setPickupModalOpen] = useState(false);
   const [pickupDraft, setPickupDraft] = useState(DEFAULT_PICKUP_LOCATION);
   const [pickupSaving, setPickupSaving] = useState(false);
@@ -376,6 +384,81 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
     }
   };
 
+  const openScheduleCloseModal = () => {
+    setStoreStatusError(null);
+    setCloseNoticeMessage(storeStatus.closed_message || '');
+    setCloseScheduleMode('duration');
+    setCloseTimerHours('1');
+    setCloseTimerMinutes('0');
+    setScheduledCloseDateTime(toLocalDateTimeInputValue(new Date(Date.now() + 60 * 60 * 1000)));
+    setScheduleCloseModalOpen(true);
+  };
+
+  const computeDraftCloseIso = (): { iso: string | null; error?: string } => {
+    if (closeScheduleMode === 'duration') {
+      const hrs = Math.max(0, Number.parseInt(closeTimerHours || '0', 10) || 0);
+      const mins = Math.max(0, Number.parseInt(closeTimerMinutes || '0', 10) || 0);
+      const totalMins = hrs * 60 + mins;
+      if (totalMins <= 0) {
+        return { iso: null, error: 'Enter at least 1 minute for the closing timer.' };
+      }
+      return { iso: new Date(Date.now() + totalMins * 60_000).toISOString() };
+    }
+    if (!scheduledCloseDateTime) {
+      return { iso: null, error: 'Select a date and time for store closing.' };
+    }
+    const parsed = new Date(scheduledCloseDateTime);
+    if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+      return { iso: null, error: 'Scheduled closing date and time must be in the future.' };
+    }
+    return { iso: parsed.toISOString() };
+  };
+
+  const handleConfirmScheduleClose = async () => {
+    const { iso, error: validationError } = computeDraftCloseIso();
+    if (validationError) {
+      setStoreStatusError(validationError);
+      return;
+    }
+
+    setStoreStatusError(null);
+    setStoreToggleBusy(true);
+    try {
+      const updated = await setStoreStatusAdmin(
+        adminStore,
+        true,
+        closeNoticeMessage,
+        storeStatus.reopen_at,
+        iso,
+      );
+      setStoreStatus(updated);
+      setScheduleCloseModalOpen(false);
+    } catch (err) {
+      setStoreStatusError(extractErrorMessage(err, 'Failed to schedule store close.'));
+    } finally {
+      setStoreToggleBusy(false);
+    }
+  };
+
+  const handleCancelScheduledClose = async () => {
+    setStoreStatusError(null);
+    setStoreToggleBusy(true);
+    try {
+      const updated = await setStoreStatusAdmin(
+        adminStore,
+        true,
+        '',
+        storeStatus.reopen_at,
+        null,
+      );
+      setStoreStatus(updated);
+    } catch (err) {
+      setStoreStatusError(extractErrorMessage(err, 'Failed to cancel scheduled close.'));
+    } finally {
+      setStoreToggleBusy(false);
+    }
+  };
+
   const openPickupModal = () => {
     setPickupError(null);
     setPickupDraft(storeStatus.pickup_location || activeStore.defaultPickupLocation || DEFAULT_PICKUP_LOCATION);
@@ -547,6 +630,20 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                   <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
                   <span className="hidden sm:inline">Schedule Open</span>
                 </button>
+                <button
+                  type="button"
+                  disabled={storeToggleBusy || !isStoreCurrentlyOpen(storeStatus, storeClockMs)}
+                  onClick={() => openScheduleCloseModal()}
+                  className={`inline-flex h-8 items-center gap-1 rounded px-2.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                    storeStatus.close_at
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : 'text-neutral-700 hover:bg-white hover:text-amber-700'
+                  }`}
+                  title="Schedule store closure time"
+                >
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Schedule Close</span>
+                </button>
               </div>
 
               <button
@@ -633,6 +730,40 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
               </button>
             </div>
           )}
+
+          {isStoreCurrentlyOpen(storeStatus, storeClockMs) && storeStatus.close_at && (() => {
+            const closeTimeMs = new Date(storeStatus.close_at).getTime();
+            const countdown = formatReopenCountdown(storeStatus.close_at, storeClockMs);
+            const timeLabel = formatReopenTime(storeStatus.close_at, storeClockMs);
+            if (!Number.isNaN(closeTimeMs) && closeTimeMs > storeClockMs && countdown && !countdown.isDone) {
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                  <div className="flex items-start gap-2.5">
+                    <Clock className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <p className="font-semibold text-amber-950">
+                        Store scheduled to automatically close at <strong>{timeLabel?.dateTimeLabel}</strong>
+                      </p>
+                      <p className="mt-0.5 text-amber-900">
+                        Time remaining: <span className="font-display font-bold tabular-nums">{countdown.label}</span>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={storeToggleBusy}
+                      onClick={() => void handleCancelScheduledClose()}
+                      className="h-8 rounded-md border border-amber-300 bg-white px-3 text-xs font-medium text-amber-900 hover:bg-amber-100"
+                    >
+                      Cancel Scheduled Close
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+            return null;
+          })()}
 
           {!isStoreCurrentlyOpen(storeStatus, storeClockMs) && (() => {
             const adminCountdown = storeStatus.reopen_at
@@ -1091,6 +1222,194 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
           </div>
         </div>
       )}
+
+      {/* Schedule Close Modal */}
+      {scheduleCloseModalOpen && (() => {
+        const preview = computeDraftCloseIso();
+        const previewTime = preview.iso ? formatReopenTime(preview.iso) : null;
+        const previewCountdown = preview.iso ? formatReopenCountdown(preview.iso) : null;
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="store-schedule-close-title"
+          >
+            <div className="w-full max-w-md rounded-lg border border-neutral-200 bg-white p-6 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 id="store-schedule-close-title" className="font-display text-base font-bold text-neutral-900">
+                    Schedule Store Closure
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-neutral-500">
+                    The store will automatically close at the specified time and display your message to students.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={storeToggleBusy}
+                  onClick={() => setScheduleCloseModalOpen(false)}
+                  aria-label="Cancel"
+                  className="rounded-md p-1 text-neutral-400 hover:text-neutral-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {storeStatusError && (
+                <div
+                  role="alert"
+                  className="mt-3 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{storeStatusError}</span>
+                </div>
+              )}
+
+              {/* Close Mode Tabs */}
+              <div className="mt-4">
+                <span className="block text-xs font-medium text-neutral-700 mb-1.5">
+                  When should the store close?
+                </span>
+                <div className="grid grid-cols-2 gap-1.5 rounded-md border border-neutral-200 bg-neutral-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStoreStatusError(null);
+                      setCloseScheduleMode('duration');
+                    }}
+                    className={`rounded px-2 py-1.5 text-xs font-semibold transition-colors ${
+                      closeScheduleMode === 'duration'
+                        ? 'bg-white text-amber-800 shadow-xs'
+                        : 'text-neutral-600 hover:text-neutral-900'
+                    }`}
+                  >
+                    Countdown (Hr/Min)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStoreStatusError(null);
+                      setCloseScheduleMode('schedule');
+                    }}
+                    className={`rounded px-2 py-1.5 text-xs font-semibold transition-colors ${
+                      closeScheduleMode === 'schedule'
+                        ? 'bg-white text-amber-800 shadow-xs'
+                        : 'text-neutral-600 hover:text-neutral-900'
+                    }`}
+                  >
+                    Specific Time
+                  </button>
+                </div>
+              </div>
+
+              {closeScheduleMode === 'duration' && (
+                <div className="mt-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="close-timer-hours" className="block text-[11px] font-medium text-neutral-600">
+                        Hours From Now
+                      </label>
+                      <input
+                        id="close-timer-hours"
+                        type="number"
+                        min={0}
+                        max={168}
+                        value={closeTimerHours}
+                        onChange={(e) => setCloseTimerHours(e.target.value)}
+                        className="mt-1 h-9 w-full rounded-md border border-neutral-300 bg-white px-2.5 text-sm font-display font-semibold tabular-nums text-neutral-900 focus:border-amber-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="close-timer-minutes" className="block text-[11px] font-medium text-neutral-600">
+                        Minutes
+                      </label>
+                      <input
+                        id="close-timer-minutes"
+                        type="number"
+                        min={0}
+                        max={59}
+                        value={closeTimerMinutes}
+                        onChange={(e) => setCloseTimerMinutes(e.target.value)}
+                        className="mt-1 h-9 w-full rounded-md border border-neutral-300 bg-white px-2.5 text-sm font-display font-semibold tabular-nums text-neutral-900 focus:border-amber-600 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {closeScheduleMode === 'schedule' && (
+                <div className="mt-3 rounded-md border border-neutral-200 bg-neutral-50 p-3">
+                  <label
+                    htmlFor="schedule-close-datetime"
+                    className="block text-[11px] font-medium text-neutral-600"
+                  >
+                    Closing Date &amp; Time
+                  </label>
+                  <input
+                    id="schedule-close-datetime"
+                    type="datetime-local"
+                    min={toLocalDateTimeInputValue(new Date())}
+                    value={scheduledCloseDateTime}
+                    onChange={(e) => setScheduledCloseDateTime(e.target.value)}
+                    className="mt-1 h-10 w-full rounded-md border border-neutral-300 bg-white px-3 text-sm font-medium text-neutral-900 focus:border-amber-600 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {previewTime && previewCountdown && !previewCountdown.isDone && (
+                <div className="mt-3 flex items-center justify-between rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-950">
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <Clock className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
+                    <span>Closes {previewTime.dateTimeLabel}</span>
+                  </span>
+                  <span className="font-display font-bold tabular-nums text-amber-800">
+                    {previewCountdown.label} left
+                  </span>
+                </div>
+              )}
+
+              <div className="mt-4">
+                <label
+                  htmlFor="store-close-notice"
+                  className="block text-xs font-medium text-neutral-700"
+                >
+                  Closing notice for students (optional)
+                </label>
+                <textarea
+                  id="store-close-notice"
+                  rows={2}
+                  value={closeNoticeMessage}
+                  onChange={(e) => setCloseNoticeMessage(e.target.value)}
+                  placeholder="e.g., Closing soon for the night, grab your snacks!"
+                  className="mt-1.5 w-full rounded-md border border-neutral-300 p-3 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-amber-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="mt-5 flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  disabled={storeToggleBusy}
+                  onClick={() => setScheduleCloseModalOpen(false)}
+                  className="min-h-[40px] rounded-md border border-neutral-300 bg-white px-4 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={storeToggleBusy}
+                  onClick={() => void handleConfirmScheduleClose()}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-md bg-amber-600 px-4 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+                >
+                  {storeToggleBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Schedule Close</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

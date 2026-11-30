@@ -162,6 +162,10 @@ function parseStoreStatusPayload(
     typeof raw?.reopen_at === 'string' && raw.reopen_at.trim() ? raw.reopen_at.trim() : null;
   const validReopenAt =
     rawReopenAt && !Number.isNaN(new Date(rawReopenAt).getTime()) ? rawReopenAt : null;
+  const rawCloseAt =
+    typeof raw?.close_at === 'string' && raw.close_at.trim() ? raw.close_at.trim() : null;
+  const validCloseAt =
+    rawCloseAt && !Number.isNaN(new Date(rawCloseAt).getTime()) ? rawCloseAt : null;
 
   return {
     store_id: storeId,
@@ -169,6 +173,7 @@ function parseStoreStatusPayload(
     closed_message: typeof raw?.closed_message === 'string' ? raw.closed_message : '',
     pickup_location: loc || getDefaultPickupLocation(storeId),
     reopen_at: validReopenAt,
+    close_at: validCloseAt,
     updated_at: updatedAt,
   };
 }
@@ -211,6 +216,7 @@ export async function fetchStoreStatus(storeId: StoreId = 'ganga_b'): Promise<St
       closed_message: '',
       pickup_location: getDefaultPickupLocation(storeId),
       reopen_at: null,
+      close_at: null,
     };
   }
 
@@ -227,6 +233,7 @@ export async function fetchStoreStatus(storeId: StoreId = 'ganga_b'): Promise<St
         closed_message: '',
         pickup_location: getDefaultPickupLocation(storeId),
         reopen_at: null,
+        close_at: null,
       };
     }
     throw new Error(error.message);
@@ -239,6 +246,7 @@ export async function setStoreStatusAdmin(
   isOpen: boolean,
   closedMessage = '',
   reopenAt: string | null = null,
+  closeAt: string | null = null,
 ): Promise<StoreStatus> {
   const client = requireSupabase();
   const current = await fetchStoreStatus(storeId).catch(() => ({
@@ -247,64 +255,48 @@ export async function setStoreStatusAdmin(
     closed_message: '',
     pickup_location: getDefaultPickupLocation(storeId),
     reopen_at: null,
+    close_at: null,
   }));
 
-  const nowIso = new Date().toISOString();
-  const payload = {
-    is_open: isOpen,
-    closed_message: isOpen ? '' : closedMessage.trim(),
-    pickup_location: current.pickup_location || getDefaultPickupLocation(storeId),
-    reopen_at: isOpen ? null : reopenAt,
-  };
-
-  const { data, error } = await client
-    .from('app_settings')
-    .upsert(
-      {
-        store_id: storeId,
-        key: 'store_status',
-        value: payload,
-        updated_at: nowIso,
-      },
-      { onConflict: 'store_id,key' },
-    )
-    .select('value, updated_at')
-    .single();
+  const { data, error } = await client.rpc('admin_set_store_status', {
+    p_is_open: isOpen,
+    p_closed_message: closedMessage,
+    p_pickup_location: current.pickup_location,
+    p_reopen_at: isOpen ? null : reopenAt,
+    p_close_at: isOpen ? closeAt : null,
+  });
 
   if (error) {
-    if (storeId === 'ganga_b' && isMissingMultiStoreColumnOrRpc(error.message)) {
-      const legacy = await client
-        .from('app_settings')
-        .upsert(
-          {
-            key: 'store_status',
-            value: payload,
-            updated_at: nowIso,
-          },
-          { onConflict: 'key' },
-        )
-        .select('value, updated_at')
-        .single();
-      if (legacy.error) throw new Error(legacy.error.message);
-      return parseStoreStatusPayload(
-        storeId,
-        legacy.data?.value as Record<string, unknown> | null,
-        legacy.data?.updated_at as string | undefined,
-      );
-    }
-    if (isMissingMultiStoreColumnOrRpc(error.message)) {
-      throw new Error(
-        'Database update required: run supabase/migrations/009_multi_store_ganga_vedavati.sql in your Supabase SQL Editor.',
-      );
-    }
-    throw new Error(error.message);
+    const nowIso = new Date().toISOString();
+    const payload = {
+      is_open: isOpen,
+      closed_message: isOpen ? '' : closedMessage.trim(),
+      pickup_location: current.pickup_location || getDefaultPickupLocation(storeId),
+      reopen_at: isOpen ? null : reopenAt,
+      close_at: isOpen ? closeAt : null,
+    };
+    const { data: upsertData, error: upsertError } = await client
+      .from('app_settings')
+      .upsert(
+        {
+          store_id: storeId,
+          key: 'store_status',
+          value: payload,
+          updated_at: nowIso,
+        },
+        { onConflict: 'store_id,key' },
+      )
+      .select('value, updated_at')
+      .single();
+    if (upsertError) throw new Error(upsertError.message);
+    return parseStoreStatusPayload(
+      storeId,
+      upsertData?.value as Record<string, unknown> | null,
+      upsertData?.updated_at as string | undefined,
+    );
   }
 
-  return parseStoreStatusPayload(
-    storeId,
-    data?.value as Record<string, unknown> | null,
-    data?.updated_at as string | undefined,
-  );
+  return parseStoreStatusPayload(storeId, data as Record<string, unknown> | null);
 }
 
 export async function setPickupLocationAdmin(
