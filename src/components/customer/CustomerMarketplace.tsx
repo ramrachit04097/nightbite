@@ -1,6 +1,6 @@
 import { MapPin, Minus, Plus, Search, ShoppingBag, User, X } from 'lucide-react';
 import type { Product } from '../../types/database';
-import { formatINR, getAvailableStock } from '../../utils/format';
+import { formatINR, getAvailableStock, MIN_CART_ITEMS } from '../../utils/format';
 import { NightBiteLogo } from '../NightBiteLogo';
 import { ProductImage } from '../ProductImage';
 import { PWAInstallButton } from '../PWAInstallButton';
@@ -43,7 +43,7 @@ export function CustomerMarketplace({
   const shortId = customerUserId ? customerUserId.slice(0, 8) : 'guest';
 
   return (
-    <div className="min-h-screen bg-white pb-20">
+    <div className={`min-h-screen bg-white ${totalCartItems > 0 ? 'pb-32' : 'pb-20'}`}>
       {/* Compact Sticky Top Header with User Logo & Generated ID */}
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
@@ -258,6 +258,36 @@ export function CustomerMarketplace({
           NightBite · Pickup: {pickupLocation}
         </footer>
       </main>
+
+      {totalCartItems > 0 && (
+        <div className="fixed bottom-14 left-0 right-0 z-30 border-t border-neutral-200 bg-white/95 backdrop-blur-xs px-4 py-2.5">
+          <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
+            {totalCartItems < MIN_CART_ITEMS ? (
+              <p className="text-xs text-amber-800 font-medium">
+                <span className="font-display font-bold tabular-nums">{totalCartItems}</span> item in cart · Add{' '}
+                <span className="font-display font-bold tabular-nums">
+                  {MIN_CART_ITEMS - totalCartItems}
+                </span>{' '}
+                more (min {MIN_CART_ITEMS} items to order)
+              </p>
+            ) : (
+              <p className="text-xs text-neutral-700 font-medium">
+                <span className="font-display font-bold tabular-nums text-[#0F5132]">
+                  {totalCartItems}
+                </span>{' '}
+                items in cart · Ready to checkout
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={onOpenCart}
+              className="shrink-0 rounded-md bg-[#0F5132] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B3D26]"
+            >
+              View Cart
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

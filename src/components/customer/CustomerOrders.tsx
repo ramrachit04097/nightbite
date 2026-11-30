@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Clock, MapPin, ReceiptText } from 'lucide-react';
 import { OrderStatus, type Order } from '../../types/database';
 import { formatCountdown, formatINR, formatISTDateTime } from '../../utils/format';
+import { NightBiteLogo } from '../NightBiteLogo';
 import { ProductImage } from '../ProductImage';
 import { StatusLabel } from '../StatusLabel';
 
@@ -58,7 +59,8 @@ export function CustomerOrders({
   return (
     <div className="min-h-screen bg-white pb-24">
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
-        <div className="mx-auto flex h-14 max-w-2xl items-center px-4">
+        <div className="mx-auto flex h-14 max-w-2xl items-center gap-2.5 px-4">
+          <NightBiteLogo size="sm" showText={false} />
           <h1 className="font-display text-base font-bold text-neutral-900">My Orders</h1>
         </div>
       </header>

@@ -10,7 +10,8 @@ import {
   ShoppingBag,
 } from 'lucide-react';
 import type { PlaceOrderResult, Product } from '../../types/database';
-import { formatINR, getAvailableStock } from '../../utils/format';
+import { formatINR, getAvailableStock, MIN_CART_ITEMS } from '../../utils/format';
+import { NightBiteLogo } from '../NightBiteLogo';
 import { ProductImage } from '../ProductImage';
 
 interface CartAndCheckoutProps {
@@ -63,6 +64,8 @@ export function CartAndCheckout({
   const stockIssues = cartEntries.filter(
     ({ product, qty }) => qty > getAvailableStock(product.total_stock, product.reserved_stock),
   );
+  const belowMinItems = totalItems < MIN_CART_ITEMS;
+  const itemsNeeded = Math.max(0, MIN_CART_ITEMS - totalItems);
 
   const handleConfirmOrder = async () => {
     setError(null);
@@ -82,7 +85,8 @@ export function CartAndCheckout({
     return (
       <div className="min-h-screen bg-white pb-24">
         <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
-          <div className="mx-auto flex h-14 max-w-2xl items-center px-4">
+          <div className="mx-auto flex h-14 max-w-2xl items-center gap-2.5 px-4">
+            <NightBiteLogo size="sm" showText={false} />
             <h1 className="font-display text-base font-bold text-neutral-900">Order Confirmed</h1>
           </div>
         </header>
@@ -136,7 +140,8 @@ export function CartAndCheckout({
     return (
       <div className="min-h-screen bg-white pb-24">
         <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
-          <div className="mx-auto flex h-14 max-w-2xl items-center px-4">
+          <div className="mx-auto flex h-14 max-w-2xl items-center gap-2.5 px-4">
+            <NightBiteLogo size="sm" showText={false} />
             <h1 className="font-display text-base font-bold text-neutral-900">Cart</h1>
           </div>
         </header>
@@ -166,8 +171,8 @@ export function CartAndCheckout({
   return (
     <div className="min-h-screen bg-white pb-28">
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
-        <div className="mx-auto flex h-14 max-w-2xl items-center gap-3 px-4">
-          {step === 'checkout' && (
+        <div className="mx-auto flex h-14 max-w-2xl items-center gap-2.5 px-4">
+          {step === 'checkout' ? (
             <button
               type="button"
               onClick={() => {
@@ -179,6 +184,8 @@ export function CartAndCheckout({
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
+          ) : (
+            <NightBiteLogo size="sm" showText={false} />
           )}
           <h1 className="font-display text-base font-bold text-neutral-900">
             {step === 'checkout' ? 'Checkout' : 'Your Cart'}
@@ -220,6 +227,28 @@ export function CartAndCheckout({
             <span>
               Stock updated for {stockIssues.map((s) => s.product.name).join(', ')}. Adjust quantities before ordering.
             </span>
+          </div>
+        )}
+
+        {belowMinItems && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-900"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Minimum order is <strong>{MIN_CART_ITEMS} items</strong>. Add{' '}
+                <strong>{itemsNeeded} more item{itemsNeeded > 1 ? 's' : ''}</strong> to proceed to checkout.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onContinueShopping}
+              className="shrink-0 rounded-md border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              Add Snacks
+            </button>
           </div>
         )}
 
@@ -312,14 +341,16 @@ export function CartAndCheckout({
 
             <button
               type="button"
-              disabled={isBlocked || hasOrderedToday || stockIssues.length > 0}
+              disabled={isBlocked || hasOrderedToday || stockIssues.length > 0 || belowMinItems}
               onClick={() => {
                 setError(null);
                 setStep('checkout');
               }}
               className="flex h-12 w-full items-center justify-center rounded-lg bg-[#0F5132] px-4 text-sm font-semibold tracking-wide text-white transition-colors hover:bg-[#0B3D26] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              CHECKOUT
+              {belowMinItems
+                ? `ADD ${itemsNeeded} MORE ITEM${itemsNeeded > 1 ? 'S' : ''} (MIN ${MIN_CART_ITEMS})`
+                : 'CHECKOUT'}
             </button>
           </>
         ) : (
@@ -370,7 +401,9 @@ export function CartAndCheckout({
 
             <button
               type="button"
-              disabled={submitting || isBlocked || hasOrderedToday || stockIssues.length > 0}
+              disabled={
+                submitting || isBlocked || hasOrderedToday || stockIssues.length > 0 || belowMinItems
+              }
               onClick={handleConfirmOrder}
               className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#0F5132] px-4 text-sm font-semibold tracking-wide text-white transition-colors hover:bg-[#0B3D26] disabled:cursor-not-allowed disabled:opacity-50"
             >

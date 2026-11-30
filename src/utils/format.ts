@@ -66,6 +66,8 @@ export function formatCountdown(deadlineIso: string, serverNowMs: number): {
   };
 }
 
+export const MIN_CART_ITEMS = 2;
+
 export function getAvailableStock(totalStock: number, reservedStock: number): number {
   return Math.max(0, (totalStock ?? 0) - (reservedStock ?? 0));
 }

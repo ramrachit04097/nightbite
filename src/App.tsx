@@ -24,7 +24,12 @@ import {
   type ServerStatus,
   type StoreStatus,
 } from './types/database';
-import { extractErrorMessage, getAvailableStock, getISTDateString } from './utils/format';
+import {
+  extractErrorMessage,
+  getAvailableStock,
+  getISTDateString,
+  MIN_CART_ITEMS,
+} from './utils/format';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { AdminLoginScreen } from './components/admin/AdminLoginScreen';
 import { BottomNav, type CustomerTab } from './components/customer/BottomNav';
@@ -465,6 +470,14 @@ export default function App() {
     const items = Object.entries(cartQuantities)
       .filter(([, qty]) => qty > 0)
       .map(([product_id, quantity]) => ({ product_id, quantity }));
+
+    const totalQty = items.reduce((sum, item) => sum + item.quantity, 0);
+    if (totalQty < MIN_CART_ITEMS) {
+      const needed = MIN_CART_ITEMS - totalQty;
+      throw new Error(
+        `Minimum order quantity is ${MIN_CART_ITEMS} items. Please add ${needed} more item${needed > 1 ? 's' : ''} to your cart.`,
+      );
+    }
 
     const result = await placeCustomerOrder(items);
     setCartQuantities({});
