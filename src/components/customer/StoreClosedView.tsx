@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Clock, Moon, ReceiptText, User } from 'lucide-react';
+import { getStoreConfig, type StoreId } from '../../types/database';
 import { formatReopenCountdown, formatReopenTime } from '../../utils/format';
 import { NightBiteLogo } from '../NightBiteLogo';
+import { StoreSelector } from '../StoreSelector';
 
 interface StoreClosedViewProps {
+  selectedStore: StoreId;
+  onSelectStore: (storeId: StoreId) => void;
   customerUserId: string;
   closedMessage: string;
   reopenAt: string | null;
@@ -12,6 +16,8 @@ interface StoreClosedViewProps {
 }
 
 export function StoreClosedView({
+  selectedStore,
+  onSelectStore,
   customerUserId,
   closedMessage,
   reopenAt,
@@ -29,6 +35,7 @@ export function StoreClosedView({
     return () => window.clearInterval(timer);
   }, [reopenAt]);
 
+  const activeStore = getStoreConfig(selectedStore);
   const shortId = customerUserId ? customerUserId.slice(0, 8) : 'guest';
   const trimmedMessage = closedMessage.trim();
   const countdown = reopenAt ? formatReopenCountdown(reopenAt, nowMs) : null;
@@ -39,13 +46,20 @@ export function StoreClosedView({
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
           <NightBiteLogo size="sm" />
-          <div className="flex items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-xs text-neutral-700">
-            <div className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0F5132] text-white">
-              <User className="w-3 h-3" />
+          <div className="flex items-center gap-2">
+            <StoreSelector
+              compact
+              selectedStore={selectedStore}
+              onSelectStore={onSelectStore}
+            />
+            <div className="flex items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-xs text-neutral-700">
+              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0F5132] text-white">
+                <User className="w-3 h-3" />
+              </div>
+              <span className="font-mono font-medium text-[11px] text-neutral-800">
+                #{shortId}
+              </span>
             </div>
-            <span className="font-mono font-medium text-[11px] text-neutral-800">
-              #{shortId}
-            </span>
           </div>
         </div>
       </header>
@@ -57,10 +71,10 @@ export function StoreClosedView({
           </div>
 
           <h1 className="mt-4 font-display text-xl font-bold text-neutral-900">
-            Store is Closed
+            {activeStore.name} Store is Closed
           </h1>
           <p className="mt-1 text-xs font-medium text-red-700">
-            Ordering is currently paused by the NightBite team.
+            Ordering is currently paused at {activeStore.name}. You can switch stores above or check back later.
           </p>
 
           {scheduledTime && countdown && !countdown.isDone && (

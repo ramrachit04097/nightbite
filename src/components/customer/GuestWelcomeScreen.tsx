@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, Clock, Loader2, Moon } from 'lucide-react';
-import type { StoreStatus } from '../../types/database';
+import { getStoreConfig, type StoreId, type StoreStatus } from '../../types/database';
 import {
   formatReopenCountdown,
   formatReopenTime,
@@ -8,12 +8,15 @@ import {
 } from '../../utils/format';
 import { NightBiteLogo } from '../NightBiteLogo';
 import { PWAInstallButton } from '../PWAInstallButton';
+import { StoreSelector } from '../StoreSelector';
 
 interface GuestWelcomeScreenProps {
   isConfigured: boolean;
   loading: boolean;
   error: string | null;
+  selectedStore: StoreId;
   storeStatus: StoreStatus;
+  onSelectStore: (storeId: StoreId) => void;
   onContinueAsGuest: () => void;
   onOpenAdminLogin: () => void;
 }
@@ -22,7 +25,9 @@ export function GuestWelcomeScreen({
   isConfigured,
   loading,
   error,
+  selectedStore,
   storeStatus,
+  onSelectStore,
   onContinueAsGuest,
   onOpenAdminLogin,
 }: GuestWelcomeScreenProps) {
@@ -37,6 +42,7 @@ export function GuestWelcomeScreen({
     return () => window.clearInterval(timer);
   }, [storeStatus.is_open, storeStatus.reopen_at]);
 
+  const activeStore = getStoreConfig(selectedStore);
   const isClosed = !isStoreCurrentlyOpen(storeStatus, nowMs);
   const closedMessage = storeStatus.closed_message.trim();
   const countdown =
@@ -54,15 +60,28 @@ export function GuestWelcomeScreen({
           <h1 className="mt-6 font-display text-2xl font-bold tracking-tight text-neutral-900">
             Late night cravings? We&apos;ve got you.
           </h1>
+          <p className="mt-1.5 text-xs font-medium text-neutral-500">
+            Self pickup at the designated room
+          </p>
+
+          <div className="mt-5 w-full">
+            <StoreSelector
+              selectedStore={selectedStore}
+              onSelectStore={onSelectStore}
+              label="Select Your Store"
+            />
+          </div>
 
           {isClosed && (
             <div
               role="status"
-              className="mt-5 w-full rounded-lg border border-red-200 bg-red-50/70 p-4"
+              className="mt-4 w-full rounded-lg border border-red-200 bg-red-50/70 p-4"
             >
               <div className="flex items-center gap-2 text-red-800">
                 <Moon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <p className="font-display text-sm font-bold">Store is Closed</p>
+                <p className="font-display text-sm font-bold">
+                  {activeStore.name} Store is Closed
+                </p>
               </div>
 
               {scheduledTime && countdown && !countdown.isDone && (
@@ -91,7 +110,7 @@ export function GuestWelcomeScreen({
                 </p>
               ) : !countdown ? (
                 <p className="mt-1.5 text-xs leading-relaxed text-red-700">
-                  Ordering is currently paused. Please check back soon.
+                  Ordering is currently paused at {activeStore.name}. Please check back soon.
                 </p>
               ) : null}
             </div>
@@ -122,7 +141,7 @@ export function GuestWelcomeScreen({
             type="button"
             onClick={onContinueAsGuest}
             disabled={loading || !isConfigured || isClosed}
-            className="mt-7 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#0F5132] px-5 text-sm font-semibold tracking-wide text-white transition-colors hover:bg-[#0B3D26] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+            className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#0F5132] px-5 text-sm font-semibold tracking-wide text-white transition-colors hover:bg-[#0B3D26] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isClosed ? (
               <span>STORE CLOSED</span>
@@ -132,7 +151,7 @@ export function GuestWelcomeScreen({
                 <span>CONNECTING...</span>
               </>
             ) : (
-              <span>CONTINUE AS GUEST</span>
+              <span>CONTINUE TO {activeStore.name.toUpperCase()}</span>
             )}
           </button>
 
@@ -141,7 +160,7 @@ export function GuestWelcomeScreen({
       </main>
 
       <footer className="mx-auto w-full max-w-sm pt-8 flex items-center justify-between text-xs text-neutral-400">
-        <span>NightBite</span>
+        <span>NightBite · {activeStore.name}</span>
         <button
           type="button"
           onClick={onOpenAdminLogin}

@@ -8,12 +8,18 @@ import {
   Plus,
   ShoppingBag,
 } from 'lucide-react';
-import type { PlaceOrderResult, Product } from '../../types/database';
+import {
+  getStoreConfig,
+  type PlaceOrderResult,
+  type Product,
+  type StoreId,
+} from '../../types/database';
 import { formatINR, getAvailableStock, MIN_CART_ITEMS } from '../../utils/format';
 import { NightBiteLogo } from '../NightBiteLogo';
 import { ProductImage } from '../ProductImage';
 
 interface CartAndCheckoutProps {
+  selectedStore: StoreId;
   products: Product[];
   cartQuantities: Record<string, number>;
   isBlocked: boolean;
@@ -28,6 +34,7 @@ interface CartAndCheckoutProps {
 const MAX_PER_PRODUCT = 5;
 
 export function CartAndCheckout({
+  selectedStore,
   products,
   cartQuantities,
   isBlocked,
@@ -38,6 +45,7 @@ export function CartAndCheckout({
   onPlaceOrder,
   onViewMyOrders,
 }: CartAndCheckoutProps) {
+  const activeStore = getStoreConfig(selectedStore);
   const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +92,9 @@ export function CartAndCheckout({
         <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
           <div className="mx-auto flex h-14 max-w-2xl items-center gap-2.5 px-4">
             <NightBiteLogo size="sm" showText={false} />
-            <h1 className="font-display text-base font-bold text-neutral-900">Order Confirmed</h1>
+            <h1 className="font-display text-base font-bold text-neutral-900">
+              Order Confirmed · {activeStore.name}
+            </h1>
           </div>
         </header>
 
@@ -117,7 +127,7 @@ export function CartAndCheckout({
             </div>
 
             <p className="mt-4 text-xs text-neutral-500">
-              Pickup location will appear once your order is confirmed.
+              Self pickup at the designated room — exact room will appear once your order is confirmed.
             </p>
 
             <button
@@ -139,7 +149,9 @@ export function CartAndCheckout({
         <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
           <div className="mx-auto flex h-14 max-w-2xl items-center gap-2.5 px-4">
             <NightBiteLogo size="sm" showText={false} />
-            <h1 className="font-display text-base font-bold text-neutral-900">Cart</h1>
+            <h1 className="font-display text-base font-bold text-neutral-900">
+              Cart · {activeStore.name}
+            </h1>
           </div>
         </header>
 
@@ -185,7 +197,7 @@ export function CartAndCheckout({
             <NightBiteLogo size="sm" showText={false} />
           )}
           <h1 className="font-display text-base font-bold text-neutral-900">
-            {step === 'checkout' ? 'Checkout' : 'Your Cart'}
+            {step === 'checkout' ? `Checkout · ${activeStore.name}` : `Your Cart · ${activeStore.name}`}
           </h1>
         </div>
       </header>
@@ -386,6 +398,13 @@ export function CartAndCheckout({
                   {formatINR(totalAmount)}
                 </span>
               </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs">
+              <span className="text-neutral-500 font-medium">Pickup</span>
+              <span className="font-semibold text-neutral-800 text-right">
+                Self pickup at the designated room
+              </span>
             </div>
 
             <button

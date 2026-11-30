@@ -1,35 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Clock, Loader2, MapPin, Plus, ReceiptText } from 'lucide-react';
-import { OrderStatus, type Order } from '../../types/database';
+import { getStoreConfig, OrderStatus, type Order, type StoreId } from '../../types/database';
 import {
   extractErrorMessage,
   formatCountdown,
   formatINR,
   formatISTDateTime,
 } from '../../utils/format';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { NightBiteLogo } from '../NightBiteLogo';
 import { ProductImage } from '../ProductImage';
 import { StatusLabel } from '../StatusLabel';
 
 interface CustomerOrdersProps {
+  selectedStore: StoreId;
   orders: Order[];
   loading: boolean;
   serverOffsetMs: number;
   pickupLocation: string;
   onExpireOverdue: () => Promise<void>;
   onExtendDeadline: (orderId: string) => Promise<void>;
+  onCancelOrder: (orderId: string) => Promise<void>;
   onBrowseSnacks: () => void;
 }
 
 export function CustomerOrders({
+  selectedStore,
   orders,
   loading,
   serverOffsetMs,
   pickupLocation,
   onExpireOverdue,
   onExtendDeadline,
+  onCancelOrder,
   onBrowseSnacks,
 }: CustomerOrdersProps) {
+  const activeStore = getStoreConfig(selectedStore);
   const [nowMs, setNowMs] = useState(() => Date.now() + serverOffsetMs);
   const expiredTriggerRef = useRef<Set<string>>(new Set());
 
@@ -68,7 +74,9 @@ export function CustomerOrders({
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2.5 px-4">
           <NightBiteLogo size="sm" showText={false} />
-          <h1 className="font-display text-base font-bold text-neutral-900">My Orders</h1>
+          <h1 className="font-display text-base font-bold text-neutral-900">
+            My Orders · {activeStore.name}
+          </h1>
         </div>
       </header>
 
@@ -85,10 +93,10 @@ export function CustomerOrders({
               <ReceiptText className="w-6 h-6" aria-hidden="true" />
             </div>
             <p className="mt-4 font-display text-base font-semibold text-neutral-900">
-              No orders yet.
+              No orders yet in {activeStore.name}.
             </p>
             <p className="mt-1 text-xs text-neutral-500">
-              Your late-night snack orders will appear here.
+              Your late-night snack orders for {activeStore.name} will appear here.
             </p>
             <button
               type="button"
@@ -113,6 +121,7 @@ export function CustomerOrders({
                   serverNowMs={nowMs}
                   pickupLocation={pickupLocation}
                   onExtendDeadline={onExtendDeadline}
+                  onCancelOrder={onCancelOrder}
                 />
               </section>
             )}
@@ -144,14 +153,19 @@ function ActiveOrderCard({
   serverNowMs,
   pickupLocation,
   onExtendDeadline,
+  onCancelOrder,
 }: {
   order: Order;
   serverNowMs: number;
   pickupLocation: string;
   onExtendDeadline: (orderId: string) => Promise<void>;
+  onCancelOrder: (orderId: string) => Promise<void>;
 }) {
   const [extending, setExtending] = useState(false);
   const [extendError, setExtendError] = useState<string | null>(null);
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   const isAccepted = order.status === OrderStatus.ACCEPTED && order.collection_deadline;
   const countdown = isAccepted
@@ -176,6 +190,20 @@ function ActiveOrderCard({
       setExtendError(extractErrorMessage(err, 'Could not add 5 minutes.'));
     } finally {
       setExtending(false);
+    }
+  };
+
+  const handleConfirmCancel = async () => {
+    setCancelError(null);
+    setCancelling(true);
+    try {
+      await onCancelOrder(order.id);
+      setCancelConfirmOpen(false);
+    } catch (err) {
+      setCancelError(extractErrorMessage(err, 'Could not cancel order.'));
+      setCancelConfirmOpen(false);
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -296,6 +324,43 @@ function ActiveOrderCard({
           {formatINR(order.total_amount)}
         </span>
       </div>
+
+      {isAccepted && (
+        <div className="mt-4 border-t border-neutral-100 pt-3 space-y-2.5">
+          {cancelError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-2.5 text-xs text-red-800"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{cancelError}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={cancelling}
+            onClick={() => {
+              setCancelError(null);
+              setCancelConfirmOpen(true);
+            }}
+            className="flex h-10 w-full items-center justify-center rounded-lg border border-red-200 bg-red-50/70 px-4 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50"
+          >
+            Cancel Order
+          </button>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={cancelConfirmOpen}
+        title={`Cancel Order #${order.order_number}?`}
+        description="Are you sure you want to cancel this order? Reserved snacks will be released back to the store."
+        confirmLabel="Yes, Cancel Order"
+        cancelLabel="Keep Order"
+        tone="danger"
+        loading={cancelling}
+        onConfirm={() => void handleConfirmCancel()}
+        onCancel={() => setCancelConfirmOpen(false)}
+      />
     </div>
   );
 }

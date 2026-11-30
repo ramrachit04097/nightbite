@@ -9,6 +9,7 @@ interface AdminOverviewProps {
   products: Product[];
   serverNowMs: number;
   revenueResetAt: string | null;
+  lifetimeRevenue: number | null;
   onResetRevenue: () => Promise<void>;
   onGoToOrders: (tab?: string) => void;
   onGoToInventory: () => void;
@@ -19,6 +20,7 @@ export function AdminOverview({
   products,
   serverNowMs,
   revenueResetAt,
+  lifetimeRevenue,
   onResetRevenue,
   onGoToOrders,
   onGoToInventory,
@@ -35,8 +37,12 @@ export function AdminOverview({
   const acceptedOrders = orders.filter((o) => o.status === OrderStatus.ACCEPTED);
   const completedOrders = orders.filter((o) => o.status === OrderStatus.COMPLETED);
 
+  const allTimeCompletedSum = completedOrders.reduce((sum, o) => sum + Number(o.total_amount), 0);
+  const totalRevenue =
+    lifetimeRevenue !== null ? Math.max(lifetimeRevenue, allTimeCompletedSum) : allTimeCompletedSum;
+
   const resetThresholdMs = revenueResetAt ? new Date(revenueResetAt).getTime() : null;
-  const totalRevenue = completedOrders
+  const revenue = completedOrders
     .filter((o) => {
       if (resetThresholdMs === null || Number.isNaN(resetThresholdMs)) return true;
       const completedTimeMs = new Date(o.collected_at || o.created_at).getTime();
@@ -100,7 +106,41 @@ export function AdminOverview({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {/* Revenue & Total Revenue Cards */}
+        <div className="mb-3 grid grid-cols-2 gap-3">
+          {/* Resettable Revenue Card */}
+          <div className="rounded-lg border border-neutral-200 bg-white p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-neutral-500">Revenue</p>
+              <button
+                type="button"
+                onClick={() => setConfirmResetOpen(true)}
+                aria-label="Reset revenue"
+                title="Reset Revenue to ₹0"
+                className="inline-flex items-center gap-1 rounded border border-neutral-200 bg-neutral-50 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:bg-neutral-100 hover:text-neutral-900"
+              >
+                <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                <span>Reset</span>
+              </button>
+            </div>
+            <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-[#0F5132]">
+              {formatINR(revenue)}
+            </p>
+          </div>
+
+          {/* All-Time Total Revenue Card (never resets) */}
+          <div className="rounded-lg border border-neutral-200 bg-white p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-neutral-500">Total Revenue</p>
+              <span className="text-[10px] font-medium text-neutral-400">All-time</span>
+            </div>
+            <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-[#0F5132]">
+              {formatINR(totalRevenue)}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {orderMetrics.map((m) => (
             <div
               key={m.label}
@@ -116,26 +156,6 @@ export function AdminOverview({
               </p>
             </div>
           ))}
-
-          {/* Cumulative Total Revenue Card with Reset Button */}
-          <div className="rounded-lg border border-neutral-200 bg-white p-4">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs text-neutral-500">Total Revenue</p>
-              <button
-                type="button"
-                onClick={() => setConfirmResetOpen(true)}
-                aria-label="Reset total revenue"
-                title="Reset Total Revenue to ₹0"
-                className="inline-flex items-center gap-1 rounded border border-neutral-200 bg-neutral-50 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:bg-neutral-100 hover:text-neutral-900"
-              >
-                <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
-                <span>Reset</span>
-              </button>
-            </div>
-            <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-[#0F5132]">
-              {formatINR(totalRevenue)}
-            </p>
-          </div>
         </div>
       </section>
 
@@ -206,8 +226,8 @@ export function AdminOverview({
 
       <ConfirmDialog
         open={confirmResetOpen}
-        title="Reset Total Revenue?"
-        description="Total Revenue will reset to ₹0 and start counting newly completed orders from now. Existing orders remain untouched."
+        title="Reset Revenue?"
+        description="Revenue will reset to ₹0 and start counting newly completed orders from now. Total Revenue will continue counting all-time revenue without resetting."
         confirmLabel="Reset Revenue"
         tone="danger"
         loading={resetting}

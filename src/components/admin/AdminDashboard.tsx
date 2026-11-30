@@ -32,6 +32,7 @@ import {
   fetchCustomersAdmin,
   fetchRevenueResetAtAdmin,
   fetchStoreStatus,
+  fetchTotalRevenueAdmin,
   getServerStatus,
   rejectOrderAdmin,
   resetRevenueAdmin,
@@ -43,10 +44,12 @@ import {
   uploadProductImage,
 } from '../../services/nightbiteApi';
 import {
+  getStoreConfig,
   OrderStatus,
   type CustomerSummary,
   type Order,
   type Product,
+  type StoreId,
   type StoreStatus,
 } from '../../types/database';
 import {
@@ -71,6 +74,7 @@ import { AdminProductsPanel } from './AdminProductsPanel';
 type AdminSection = 'overview' | 'orders' | 'products' | 'inventory' | 'customers';
 
 interface AdminDashboardProps {
+  adminStore: StoreId;
   onSignOut: () => Promise<void>;
   onGoToStore: () => void;
 }
@@ -82,7 +86,8 @@ function toLocalDateTimeInputValue(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) {
+export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDashboardProps) {
+  const activeStore = getStoreConfig(adminStore);
   const [section, setSection] = useState<AdminSection>('overview');
   const [orderTab, setOrderTab] = useState<AdminOrderTab>('ALL');
   const [orders, setOrders] = useState<Order[]>([]);
@@ -92,11 +97,13 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
   const [loadingCustomers, setLoadingCustomers] = useState(false);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [revenueResetAt, setRevenueResetAt] = useState<string | null>(null);
+  const [lifetimeRevenue, setLifetimeRevenue] = useState<number | null>(null);
 
   const [storeStatus, setStoreStatus] = useState<StoreStatus>({
+    store_id: adminStore,
     is_open: true,
     closed_message: '',
-    pickup_location: DEFAULT_PICKUP_LOCATION,
+    pickup_location: activeStore.defaultPickupLocation,
     reopen_at: null,
   });
   const [storeClockMs, setStoreClockMs] = useState(() => Date.now());
@@ -121,13 +128,15 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
   const loadOrdersAndProducts = useCallback(async () => {
     try {
       await expireOverdueOrders();
-      const [statusData, ordersData, productsData, resetAt, currentStoreStatus] = await Promise.all([
-        getServerStatus(),
-        fetchAllOrdersAdmin(),
-        fetchAllProductsAdmin(),
-        fetchRevenueResetAtAdmin(),
-        fetchStoreStatus(),
-      ]);
+      const [statusData, ordersData, productsData, resetAt, totalRev, currentStoreStatus] =
+        await Promise.all([
+          getServerStatus(adminStore),
+          fetchAllOrdersAdmin(adminStore),
+          fetchAllProductsAdmin(adminStore),
+          fetchRevenueResetAtAdmin(adminStore),
+          fetchTotalRevenueAdmin(),
+          fetchStoreStatus(adminStore),
+        ]);
       setServerOffsetMs(new Date(statusData.server_now).getTime() - Date.now());
 
       if (knownOrderIdsRef.current === null) {
@@ -146,13 +155,14 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
       setOrders(ordersData);
       setProducts(productsData);
       setRevenueResetAt(resetAt);
+      setLifetimeRevenue(totalRev);
       setStoreStatus(currentStoreStatus);
     } catch {
       // Handled gracefully; admin can manually refresh
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [adminStore]);
 
   const loadCustomers = useCallback(async () => {
     setLoadingCustomers(true);
@@ -187,7 +197,7 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
     const client = getSupabase();
     if (!client) return;
     const channel = client
-      .channel('nightbite-admin-realtime')
+      .channel(`nightbite-admin-${adminStore}-realtime`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'orders' },
@@ -205,7 +215,7 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'users' },
+        { event: '*', schema: 'public', table: 'store_customers' },
         () => {
           void loadCustomers();
         },
@@ -241,7 +251,7 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
       document.removeEventListener('visibilitychange', handleFocusOrVisible);
       void client.removeChannel(channel);
     };
-  }, [loadOrdersAndProducts, loadCustomers]);
+  }, [adminStore, loadOrdersAndProducts, loadCustomers]);
 
   // Live 1-second timer tick + auto-reopen persistence when scheduled time arrives
   useEffect(() => {
@@ -258,7 +268,7 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
         autoReopenTriggeredForRef.current !== storeStatus.reopen_at
       ) {
         autoReopenTriggeredForRef.current = storeStatus.reopen_at;
-        void setStoreStatusAdmin(true, '', null)
+        void setStoreStatusAdmin(adminStore, true, '', null)
           .then((updated) => setStoreStatus(updated))
           .catch(() => {
             autoReopenTriggeredForRef.current = null;
@@ -267,13 +277,13 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [storeStatus.is_open, storeStatus.reopen_at]);
+  }, [adminStore, storeStatus.is_open, storeStatus.reopen_at]);
 
   const handleOpenStore = async () => {
     setStoreStatusError(null);
     setStoreToggleBusy(true);
     try {
-      const updated = await setStoreStatusAdmin(true, '', null);
+      const updated = await setStoreStatusAdmin(adminStore, true, '', null);
       setStoreStatus(updated);
     } catch (err) {
       setStoreStatusError(extractErrorMessage(err, 'Failed to open store.'));
@@ -346,7 +356,7 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
     setStoreStatusError(null);
     setStoreToggleBusy(true);
     try {
-      const updated = await setStoreStatusAdmin(false, closeMessageDraft, iso);
+      const updated = await setStoreStatusAdmin(adminStore, false, closeMessageDraft, iso);
       autoReopenTriggeredForRef.current = null;
       setStoreStatus(updated);
       setCloseModalOpen(false);
@@ -359,7 +369,7 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
 
   const openPickupModal = () => {
     setPickupError(null);
-    setPickupDraft(storeStatus.pickup_location || DEFAULT_PICKUP_LOCATION);
+    setPickupDraft(storeStatus.pickup_location || activeStore.defaultPickupLocation || DEFAULT_PICKUP_LOCATION);
     setPickupModalOpen(true);
   };
 
@@ -371,7 +381,7 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
     setPickupError(null);
     setPickupSaving(true);
     try {
-      const updated = await setPickupLocationAdmin(pickupDraft);
+      const updated = await setPickupLocationAdmin(adminStore, pickupDraft);
       setStoreStatus(updated);
       setPickupModalOpen(false);
     } catch (err) {
@@ -395,8 +405,11 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
     <div className="min-h-screen bg-neutral-50 flex flex-col md:flex-row">
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex md:w-60 md:flex-col md:border-r md:border-neutral-200 md:bg-white md:shrink-0">
-        <div className="flex h-14 items-center border-b border-neutral-200 px-5">
+        <div className="flex h-14 items-center justify-between border-b border-neutral-200 px-4">
           <NightBiteLogo size="sm" />
+          <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#0F5132]">
+            {activeStore.name}
+          </span>
         </div>
 
         <nav className="flex-1 space-y-1 p-3" aria-label="Admin navigation">
@@ -456,12 +469,15 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
         {/* Top Bar */}
         <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
           <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
-            <div className="flex items-center gap-3">
-              <div className="md:hidden">
+            <div className="flex items-center gap-2.5">
+              <div className="md:hidden flex items-center gap-2">
                 <NightBiteLogo size="sm" />
+                <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#0F5132]">
+                  {activeStore.name}
+                </span>
               </div>
               <h1 className="hidden md:block font-display text-base font-bold text-neutral-900">
-                {navItems.find((n) => n.id === section)?.label}
+                {activeStore.name} · {navItems.find((n) => n.id === section)?.label}
               </h1>
             </div>
 
@@ -675,8 +691,9 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
                   products={products}
                   serverNowMs={Date.now() + serverOffsetMs}
                   revenueResetAt={revenueResetAt}
+                  lifetimeRevenue={lifetimeRevenue}
                   onResetRevenue={async () => {
-                    const nextResetAt = await resetRevenueAdmin();
+                    const nextResetAt = await resetRevenueAdmin(adminStore);
                     setRevenueResetAt(nextResetAt);
                   }}
                   onGoToOrders={(tab) => {
@@ -723,7 +740,7 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
                 <AdminProductsPanel
                   products={products}
                   onCreateProduct={async (payload) => {
-                    await createProductAdmin(payload);
+                    await createProductAdmin(adminStore, payload);
                     await loadOrdersAndProducts();
                   }}
                   onUpdateProduct={async (productId, payload) => {

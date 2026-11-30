@@ -2,8 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { getSupabase, initSupabase } from './lib/supabase';
 import {
-  checkIsAdmin,
-  DEFAULT_PICKUP_LOCATION,
+  cancelOrderCustomer,
   ensureCustomerProfile,
   expireOverdueOrders,
   extendOrderDeadlineCustomer,
@@ -11,6 +10,7 @@ import {
   fetchCartItems,
   fetchCustomerOrders,
   fetchStoreStatus,
+  getAdminStore,
   getServerStatus,
   placeCustomerOrder,
   signInAdmin,
@@ -19,10 +19,13 @@ import {
   upsertCartItem,
 } from './services/nightbiteApi';
 import {
+  getStoreConfig,
+  isStoreId,
   OrderStatus,
   type Order,
   type Product,
   type ServerStatus,
+  type StoreId,
   type StoreStatus,
 } from './types/database';
 import {
@@ -52,6 +55,18 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 
 type AppRoute = 'customer' | 'admin-login' | 'admin-dashboard';
 
+const SELECTED_STORE_STORAGE_KEY = 'nightbite_selected_store';
+
+function getInitialStore(): StoreId {
+  try {
+    const saved = window.localStorage.getItem(SELECTED_STORE_STORAGE_KEY);
+    if (isStoreId(saved)) return saved;
+  } catch {
+    // Ignore storage read errors
+  }
+  return 'ganga_b';
+}
+
 function getRouteFromPath(pathname: string): AppRoute {
   if (pathname.startsWith('/admin/login')) return 'admin-login';
   if (pathname.startsWith('/admin')) return 'admin-dashboard';
@@ -62,8 +77,9 @@ export default function App() {
   const [route, setRoute] = useState<AppRoute>(() => getRouteFromPath(window.location.pathname));
   const [booting, setBooting] = useState<boolean>(true);
   const [supabaseReady, setSupabaseReady] = useState<boolean>(false);
+  const [selectedStore, setSelectedStore] = useState<StoreId>(() => getInitialStore());
   const [customerUserId, setCustomerUserId] = useState<string | null>(null);
-  const [isAdminSession, setIsAdminSession] = useState<boolean>(false);
+  const [adminStore, setAdminStore] = useState<StoreId | null>(null);
 
   const [guestLoading, setGuestLoading] = useState(false);
   const [guestError, setGuestError] = useState<string | null>(null);
@@ -78,11 +94,15 @@ export default function App() {
   const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [cartQuantities, setCartQuantities] = useState<Record<string, number>>({});
-  const [storeStatus, setStoreStatus] = useState<StoreStatus>({
-    is_open: true,
-    closed_message: '',
-    pickup_location: DEFAULT_PICKUP_LOCATION,
-    reopen_at: null,
+  const [storeStatus, setStoreStatus] = useState<StoreStatus>(() => {
+    const initial = getInitialStore();
+    return {
+      store_id: initial,
+      is_open: true,
+      closed_message: '',
+      pickup_location: getStoreConfig(initial).defaultPickupLocation,
+      reopen_at: null,
+    };
   });
   const [storeClockMs, setStoreClockMs] = useState(() => Date.now());
   const [dismissedPopupOrderIds, setDismissedPopupOrderIds] = useState<string[]>(() => {
@@ -94,6 +114,10 @@ export default function App() {
     }
   });
   const prevOrderStatusMapRef = useRef<Map<string, OrderStatus> | null>(null);
+  const selectedStoreRef = useRef<StoreId>(selectedStore);
+  selectedStoreRef.current = selectedStore;
+
+  const isAdminSession = adminStore !== null;
 
   const navigate = useCallback((nextRoute: AppRoute) => {
     const path =
@@ -112,7 +136,7 @@ export default function App() {
     const onPopState = () => {
       const nextRoute = getRouteFromPath(window.location.pathname);
       if (nextRoute === 'customer' && isAdminSession) {
-        setIsAdminSession(false);
+        setAdminStore(null);
         void signOut().catch(() => {});
       }
       if (nextRoute === 'admin-dashboard' && !isAdminSession) {
@@ -126,27 +150,38 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, [isAdminSession]);
 
-  const loadCustomerData = useCallback(async (uid: string) => {
+  const loadCustomerData = useCallback(async (uid: string, storeId: StoreId) => {
     setLoadingProducts(true);
     setLoadingOrders(true);
     try {
-      const [statusData, productsData, ordersData, cartData] = await Promise.all([
-        getServerStatus(),
-        fetchActiveProducts(),
-        fetchCustomerOrders(uid),
-        fetchCartItems(uid),
+      const [statusData, productsData, ordersData, cartData, nextStoreStatus] = await Promise.all([
+        getServerStatus(storeId),
+        fetchActiveProducts(storeId),
+        fetchCustomerOrders(uid, storeId),
+        fetchCartItems(uid, storeId),
+        fetchStoreStatus(storeId).catch(() => ({
+          store_id: storeId,
+          is_open: true,
+          closed_message: '',
+          pickup_location: getStoreConfig(storeId).defaultPickupLocation,
+          reopen_at: null,
+        })),
       ]);
+      if (selectedStoreRef.current !== storeId) return;
       setServerStatus(statusData);
       setServerOffsetMs(new Date(statusData.server_now).getTime() - Date.now());
       setProducts(productsData);
       prevOrderStatusMapRef.current = new Map(ordersData.map((o) => [o.id, o.status]));
       setOrders(ordersData);
       setCartQuantities(cartData);
+      setStoreStatus(nextStoreStatus);
     } catch {
       // Handled gracefully; realtime and retries keep data synced
     } finally {
-      setLoadingProducts(false);
-      setLoadingOrders(false);
+      if (selectedStoreRef.current === storeId) {
+        setLoadingProducts(false);
+        setLoadingOrders(false);
+      }
     }
   }, []);
 
@@ -168,18 +203,23 @@ export default function App() {
     });
   }, []);
 
-  const refreshProducts = useCallback(async () => {
-    try {
-      const productsData = await fetchActiveProducts();
-      syncProductsAndClampCart(productsData);
-    } catch {
-      // Ignore transient fetch errors
-    }
-  }, [syncProductsAndClampCart]);
+  const refreshProducts = useCallback(
+    async (storeId: StoreId) => {
+      try {
+        const productsData = await fetchActiveProducts(storeId);
+        if (selectedStoreRef.current !== storeId) return;
+        syncProductsAndClampCart(productsData);
+      } catch {
+        // Ignore transient fetch errors
+      }
+    },
+    [syncProductsAndClampCart],
+  );
 
-  const refreshCart = useCallback(async (uid: string) => {
+  const refreshCart = useCallback(async (uid: string, storeId: StoreId) => {
     try {
-      const cartData = await fetchCartItems(uid);
+      const cartData = await fetchCartItems(uid, storeId);
+      if (selectedStoreRef.current !== storeId) return;
       setCartQuantities(cartData);
     } catch {
       // Ignore transient fetch errors
@@ -237,12 +277,13 @@ export default function App() {
   }, []);
 
   const refreshCustomerOrdersAndStatus = useCallback(
-    async (uid: string) => {
+    async (uid: string, storeId: StoreId) => {
       try {
         const [statusData, ordersData] = await Promise.all([
-          getServerStatus(),
-          fetchCustomerOrders(uid),
+          getServerStatus(storeId),
+          fetchCustomerOrders(uid, storeId),
         ]);
+        if (selectedStoreRef.current !== storeId) return;
         setServerStatus(statusData);
         setServerOffsetMs(new Date(statusData.server_now).getTime() - Date.now());
         syncCustomerOrdersWithSounds(ordersData);
@@ -251,6 +292,52 @@ export default function App() {
       }
     },
     [syncCustomerOrdersWithSounds],
+  );
+
+  const handleSelectStore = useCallback(
+    (nextStore: StoreId) => {
+      if (nextStore === selectedStoreRef.current) return;
+      selectedStoreRef.current = nextStore;
+      setSelectedStore(nextStore);
+      setGuestError(null);
+      setSearchQuery('');
+      setActiveTab('home');
+      prevOrderStatusMapRef.current = null;
+      setProducts([]);
+      setOrders([]);
+      setCartQuantities({});
+      setServerStatus(null);
+      setStoreStatus({
+        store_id: nextStore,
+        is_open: true,
+        closed_message: '',
+        pickup_location: getStoreConfig(nextStore).defaultPickupLocation,
+        reopen_at: null,
+      });
+
+      try {
+        window.localStorage.setItem(SELECTED_STORE_STORAGE_KEY, nextStore);
+      } catch {
+        // Ignore storage write errors
+      }
+
+      if (!supabaseReady) return;
+
+      void fetchStoreStatus(nextStore)
+        .then((nextStatus) => {
+          if (selectedStoreRef.current === nextStore) {
+            setStoreStatus(nextStatus);
+          }
+        })
+        .catch(() => {});
+
+      if (customerUserId) {
+        void ensureCustomerProfile(nextStore)
+          .then(() => loadCustomerData(customerUserId, nextStore))
+          .catch(() => loadCustomerData(customerUserId, nextStore));
+      }
+    },
+    [customerUserId, loadCustomerData, supabaseReady],
   );
 
   const checkAndInitSession = useCallback(async () => {
@@ -264,12 +351,14 @@ export default function App() {
         return;
       }
 
+      const initialStore = selectedStoreRef.current;
       const [sessionRes, initialStoreStatus] = await Promise.all([
         client.auth.getSession(),
-        fetchStoreStatus().catch(() => ({
+        fetchStoreStatus(initialStore).catch(() => ({
+          store_id: initialStore,
           is_open: true,
           closed_message: '',
-          pickup_location: DEFAULT_PICKUP_LOCATION,
+          pickup_location: getStoreConfig(initialStore).defaultPickupLocation,
           reopen_at: null,
         })),
       ]);
@@ -277,16 +366,16 @@ export default function App() {
 
       const sessionUser = sessionRes.data.session?.user;
       if (sessionUser) {
-        const isAdmin = await checkIsAdmin();
-        if (isAdmin) {
+        const detectedAdminStore = await getAdminStore();
+        if (detectedAdminStore) {
           // Never auto-restore an admin session across page loads or direct /admin URL visits
           await client.auth.signOut();
-          setIsAdminSession(false);
+          setAdminStore(null);
         } else {
-          setIsAdminSession(false);
-          await ensureCustomerProfile();
+          setAdminStore(null);
+          await ensureCustomerProfile(initialStore);
           setCustomerUserId(sessionUser.id);
-          await loadCustomerData(sessionUser.id);
+          await loadCustomerData(sessionUser.id, initialStore);
         }
       }
     } catch {
@@ -311,7 +400,7 @@ export default function App() {
           if (!mounted) return;
           if (!session?.user) {
             setCustomerUserId(null);
-            setIsAdminSession(false);
+            setAdminStore(null);
             prevOrderStatusMapRef.current = null;
             setOrders([]);
             setCartQuantities({});
@@ -335,10 +424,13 @@ export default function App() {
     const client = getSupabase();
     if (!supabaseReady || !client || route !== 'customer') return;
 
+    const activeStoreId = selectedStore;
     const syncStoreStatus = () => {
-      void fetchStoreStatus()
+      void fetchStoreStatus(activeStoreId)
         .then((nextStatus) => {
-          setStoreStatus(nextStatus);
+          if (selectedStoreRef.current === activeStoreId) {
+            setStoreStatus(nextStatus);
+          }
         })
         .catch(() => {
           // Keep current state on transient failure
@@ -346,7 +438,7 @@ export default function App() {
     };
 
     const storeChannel = client
-      .channel('nightbite-store-status-live')
+      .channel(`nightbite-store-status-${activeStoreId}`)
       .on(
         'postgres_changes',
         {
@@ -382,44 +474,50 @@ export default function App() {
       document.removeEventListener('visibilitychange', onStoreFocus);
       void client.removeChannel(storeChannel);
     };
-  }, [supabaseReady, route]);
+  }, [supabaseReady, route, selectedStore]);
 
   // Live 1-second tick when store is closed with a scheduled reopen timer
   useEffect(() => {
     if (storeStatus.is_open || !storeStatus.reopen_at) return;
     setStoreClockMs(Date.now());
+    const activeStoreId = selectedStore;
     const timer = window.setInterval(() => {
       const now = Date.now();
       setStoreClockMs(now);
       if (storeStatus.reopen_at && new Date(storeStatus.reopen_at).getTime() <= now) {
-        void fetchStoreStatus()
-          .then((nextStatus) => setStoreStatus(nextStatus))
+        void fetchStoreStatus(activeStoreId)
+          .then((nextStatus) => {
+            if (selectedStoreRef.current === activeStoreId) {
+              setStoreStatus(nextStatus);
+            }
+          })
           .catch(() => {});
         if (customerUserId) {
-          void refreshProducts();
+          void refreshProducts(activeStoreId);
         }
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [storeStatus.is_open, storeStatus.reopen_at, customerUserId, refreshProducts]);
+  }, [storeStatus.is_open, storeStatus.reopen_at, customerUserId, selectedStore, refreshProducts]);
 
   // Customer live updates: Supabase Realtime + resilient foreground polling fallback
   useEffect(() => {
     const client = getSupabase();
     if (!client || !customerUserId || route !== 'customer') return;
 
+    const activeStoreId = selectedStore;
     const syncNow = () => {
-      void refreshProducts();
-      void refreshCustomerOrdersAndStatus(customerUserId);
+      void refreshProducts(activeStoreId);
+      void refreshCustomerOrdersAndStatus(customerUserId, activeStoreId);
     };
 
     const channel = client
-      .channel(`nightbite-customer-${customerUserId}`)
+      .channel(`nightbite-customer-${activeStoreId}-${customerUserId}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'products' },
         () => {
-          void refreshProducts();
+          void refreshProducts(activeStoreId);
         },
       )
       .on(
@@ -443,19 +541,19 @@ export default function App() {
           filter: `user_id=eq.${customerUserId}`,
         },
         () => {
-          void refreshCart(customerUserId);
+          void refreshCart(customerUserId, activeStoreId);
         },
       )
       .on(
         'postgres_changes',
         {
-          event: 'UPDATE',
+          event: '*',
           schema: 'public',
-          table: 'users',
-          filter: `id=eq.${customerUserId}`,
+          table: 'store_customers',
+          filter: `user_id=eq.${customerUserId}`,
         },
         () => {
-          void refreshCustomerOrdersAndStatus(customerUserId);
+          void refreshCustomerOrdersAndStatus(customerUserId, activeStoreId);
         },
       )
       .subscribe();
@@ -484,6 +582,7 @@ export default function App() {
   }, [
     customerUserId,
     route,
+    selectedStore,
     refreshProducts,
     refreshCart,
     refreshCustomerOrdersAndStatus,
@@ -492,25 +591,27 @@ export default function App() {
   // Detect IST midnight reset while customer stays on the page
   useEffect(() => {
     if (!customerUserId || !serverStatus) return;
+    const activeStoreId = selectedStore;
     const interval = window.setInterval(() => {
       const currentIst = getISTDateString(Date.now() + serverOffsetMs);
       if (currentIst !== serverStatus.ist_date) {
-        void refreshCustomerOrdersAndStatus(customerUserId);
+        void refreshCustomerOrdersAndStatus(customerUserId, activeStoreId);
       }
     }, 30000);
     return () => window.clearInterval(interval);
-  }, [customerUserId, serverStatus, serverOffsetMs, refreshCustomerOrdersAndStatus]);
+  }, [customerUserId, serverStatus, serverOffsetMs, selectedStore, refreshCustomerOrdersAndStatus]);
 
   const handleContinueAsGuest = async () => {
     unlockNotificationAudio();
     setGuestError(null);
     setGuestLoading(true);
+    const activeStoreId = selectedStore;
     try {
-      const uid = await signInAsGuest();
+      const uid = await signInAsGuest(activeStoreId);
       prevOrderStatusMapRef.current = null;
-      setIsAdminSession(false);
+      setAdminStore(null);
       setCustomerUserId(uid);
-      await loadCustomerData(uid);
+      await loadCustomerData(uid, activeStoreId);
       navigate('customer');
     } catch (err) {
       setGuestError(extractErrorMessage(err, 'Could not start guest session.'));
@@ -519,22 +620,33 @@ export default function App() {
     }
   };
 
-  const handleAdminLogin = async (username: string, password: string) => {
+  const handleAdminLogin = async (
+    username: string,
+    password: string,
+    expectedStore: StoreId,
+  ) => {
     unlockNotificationAudio();
-    await signInAdmin(username, password);
-    setIsAdminSession(true);
+    const assignedStore = await signInAdmin(username, password, expectedStore);
+    setSelectedStore(assignedStore);
+    try {
+      window.localStorage.setItem(SELECTED_STORE_STORAGE_KEY, assignedStore);
+    } catch {
+      // Ignore storage write errors
+    }
+    setAdminStore(assignedStore);
     setCustomerUserId(null);
     navigate('admin-dashboard');
   };
 
   const handleAdminSignOut = async () => {
     await signOut();
-    setIsAdminSession(false);
+    setAdminStore(null);
     setCustomerUserId(null);
     navigate('customer');
   };
 
   const handleIncrementCart = (product: Product) => {
+    const activeStoreId = selectedStore;
     const available = getAvailableStock(product.total_stock, product.reserved_stock);
     const maxAllowed = Math.min(5, available);
     const current = cartQuantities[product.id] ?? 0;
@@ -542,12 +654,13 @@ export default function App() {
 
     const nextQty = current + 1;
     setCartQuantities((prev) => ({ ...prev, [product.id]: nextQty }));
-    void upsertCartItem(product.id, nextQty).catch(() => {
-      if (customerUserId) void refreshCart(customerUserId);
+    void upsertCartItem(product.id, nextQty, activeStoreId).catch(() => {
+      if (customerUserId) void refreshCart(customerUserId, activeStoreId);
     });
   };
 
   const handleDecrementCart = (productId: string) => {
+    const activeStoreId = selectedStore;
     const current = cartQuantities[productId] ?? 0;
     const nextQty = Math.max(0, current - 1);
 
@@ -560,13 +673,14 @@ export default function App() {
       return { ...prev, [productId]: nextQty };
     });
 
-    void upsertCartItem(productId, nextQty).catch(() => {
-      if (customerUserId) void refreshCart(customerUserId);
+    void upsertCartItem(productId, nextQty, activeStoreId).catch(() => {
+      if (customerUserId) void refreshCart(customerUserId, activeStoreId);
     });
   };
 
   const handlePlaceOrder = async () => {
     unlockNotificationAudio();
+    const activeStoreId = selectedStore;
     const items = Object.entries(cartQuantities)
       .filter(([, qty]) => qty > 0)
       .map(([product_id, quantity]) => ({ product_id, quantity }));
@@ -579,7 +693,7 @@ export default function App() {
       );
     }
 
-    const result = await placeCustomerOrder(items);
+    const result = await placeCustomerOrder(items, activeStoreId);
     playOrderPlacedPing();
     if (prevOrderStatusMapRef.current) {
       prevOrderStatusMapRef.current.set(result.order_id, result.status);
@@ -589,32 +703,34 @@ export default function App() {
 
     setCartQuantities({});
     if (customerUserId) {
-      await refreshCustomerOrdersAndStatus(customerUserId);
-      await refreshProducts();
+      await refreshCustomerOrdersAndStatus(customerUserId, activeStoreId);
+      await refreshProducts(activeStoreId);
     }
     return result;
   };
 
   const handleExpireOverdue = useCallback(async () => {
+    const activeStoreId = selectedStore;
     try {
       const expired = await expireOverdueOrders();
       if (expired > 0 && customerUserId) {
-        await refreshCustomerOrdersAndStatus(customerUserId);
-        await refreshProducts();
+        await refreshCustomerOrdersAndStatus(customerUserId, activeStoreId);
+        await refreshProducts(activeStoreId);
       }
     } catch {
       // Cron / Edge Function also handles expiration reliably on server
     }
-  }, [customerUserId, refreshCustomerOrdersAndStatus, refreshProducts]);
+  }, [customerUserId, selectedStore, refreshCustomerOrdersAndStatus, refreshProducts]);
 
   const handleExtendDeadline = useCallback(
     async (orderId: string) => {
+      const activeStoreId = selectedStore;
       await extendOrderDeadlineCustomer(orderId);
       if (customerUserId) {
-        await refreshCustomerOrdersAndStatus(customerUserId);
+        await refreshCustomerOrdersAndStatus(customerUserId, activeStoreId);
       }
     },
-    [customerUserId, refreshCustomerOrdersAndStatus],
+    [customerUserId, selectedStore, refreshCustomerOrdersAndStatus],
   );
 
   const dismissPickupPopup = useCallback((orderId: string) => {
@@ -629,6 +745,19 @@ export default function App() {
       return next;
     });
   }, []);
+
+  const handleCancelOrder = useCallback(
+    async (orderId: string) => {
+      const activeStoreId = selectedStore;
+      await cancelOrderCustomer(orderId);
+      dismissPickupPopup(orderId);
+      if (customerUserId) {
+        await refreshCustomerOrdersAndStatus(customerUserId, activeStoreId);
+        await refreshProducts(activeStoreId);
+      }
+    },
+    [customerUserId, selectedStore, dismissPickupPopup, refreshCustomerOrdersAndStatus, refreshProducts],
+  );
 
   // Normalize unauthenticated /admin visits to /admin/login
   useEffect(() => {
@@ -654,6 +783,8 @@ export default function App() {
       <>
         <AdminLoginScreen
           isConfigured={supabaseReady}
+          selectedStore={selectedStore}
+          onSelectStore={handleSelectStore}
           onLogin={handleAdminLogin}
           onBackToStore={() => navigate('customer')}
         />
@@ -662,10 +793,11 @@ export default function App() {
     );
   }
 
-  if (route === 'admin-dashboard' && isAdminSession) {
+  if (route === 'admin-dashboard' && adminStore) {
     return (
       <>
         <AdminDashboard
+          adminStore={adminStore}
           onSignOut={handleAdminSignOut}
           onGoToStore={() => void handleAdminSignOut()}
         />
@@ -682,7 +814,9 @@ export default function App() {
           isConfigured={supabaseReady}
           loading={guestLoading}
           error={guestError}
+          selectedStore={selectedStore}
           storeStatus={storeStatus}
+          onSelectStore={handleSelectStore}
           onContinueAsGuest={handleContinueAsGuest}
           onOpenAdminLogin={() => navigate('admin-login')}
         />
@@ -722,6 +856,8 @@ export default function App() {
     return (
       <>
         <StoreClosedView
+          selectedStore={selectedStore}
+          onSelectStore={handleSelectStore}
           customerUserId={customerUserId}
           closedMessage={storeStatus.closed_message}
           reopenAt={storeStatus.reopen_at}
@@ -744,6 +880,8 @@ export default function App() {
     <>
       {activeTab === 'home' && (
         <CustomerMarketplace
+          selectedStore={selectedStore}
+          onSelectStore={handleSelectStore}
           products={products}
           loading={loadingProducts}
           searchQuery={searchQuery}
@@ -760,6 +898,7 @@ export default function App() {
 
       {activeTab === 'cart' && (
         <CartAndCheckout
+          selectedStore={selectedStore}
           products={products}
           cartQuantities={cartQuantities}
           isBlocked={Boolean(serverStatus?.is_blocked)}
@@ -774,12 +913,14 @@ export default function App() {
 
       {activeTab === 'orders' && (
         <CustomerOrders
+          selectedStore={selectedStore}
           orders={orders}
           loading={loadingOrders}
           serverOffsetMs={serverOffsetMs}
           pickupLocation={storeStatus.pickup_location}
           onExpireOverdue={handleExpireOverdue}
           onExtendDeadline={handleExtendDeadline}
+          onCancelOrder={handleCancelOrder}
           onBrowseSnacks={() => setActiveTab('home')}
         />
       )}

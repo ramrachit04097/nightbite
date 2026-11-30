@@ -1,3 +1,35 @@
+export type StoreId = 'ganga_b' | 'vedavati';
+
+export interface StoreConfig {
+  id: StoreId;
+  name: string;
+  subtitle: string;
+  defaultPickupLocation: string;
+}
+
+export const STORES: StoreConfig[] = [
+  {
+    id: 'ganga_b',
+    name: 'Ganga B',
+    subtitle: 'Ganga B Hostel Store',
+    defaultPickupLocation: 'Hostel Room',
+  },
+  {
+    id: 'vedavati',
+    name: 'Vedavati',
+    subtitle: 'Vedavati Hostel Store',
+    defaultPickupLocation: 'Vedavati Hostel Room',
+  },
+];
+
+export function isStoreId(val: unknown): val is StoreId {
+  return val === 'ganga_b' || val === 'vedavati';
+}
+
+export function getStoreConfig(storeId: StoreId): StoreConfig {
+  return STORES.find((s) => s.id === storeId) ?? STORES[0];
+}
+
 export enum OrderStatus {
   PENDING = 'PENDING',
   ACCEPTED = 'ACCEPTED',
@@ -9,6 +41,7 @@ export enum OrderStatus {
 
 export interface Product {
   id: string;
+  store_id?: StoreId;
   name: string;
   description: string;
   pack_size: string;
@@ -37,6 +70,7 @@ export interface OrderItem {
 
 export interface Order {
   id: string;
+  store_id?: StoreId;
   order_number: string;
   user_id: string;
   total_amount: number;
@@ -70,6 +104,7 @@ export interface ServerStatus {
 }
 
 export interface StoreStatus {
+  store_id?: StoreId;
   is_open: boolean;
   closed_message: string;
   pickup_location: string;

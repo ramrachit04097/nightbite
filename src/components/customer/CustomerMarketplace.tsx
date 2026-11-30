@@ -1,5 +1,5 @@
 import { Minus, Plus, Search, ShoppingBag, User, X } from 'lucide-react';
-import type { Product } from '../../types/database';
+import { getStoreConfig, type Product, type StoreId } from '../../types/database';
 import {
   formatINR,
   getAvailableStock,
@@ -9,8 +9,11 @@ import {
 import { NightBiteLogo } from '../NightBiteLogo';
 import { ProductImage } from '../ProductImage';
 import { PWAInstallButton } from '../PWAInstallButton';
+import { StoreSelector } from '../StoreSelector';
 
 interface CustomerMarketplaceProps {
+  selectedStore: StoreId;
+  onSelectStore: (storeId: StoreId) => void;
   products: Product[];
   loading: boolean;
   searchQuery: string;
@@ -27,6 +30,8 @@ interface CustomerMarketplaceProps {
 const MAX_PER_PRODUCT = 5;
 
 export function CustomerMarketplace({
+  selectedStore,
+  onSelectStore,
   products,
   loading,
   searchQuery,
@@ -38,6 +43,7 @@ export function CustomerMarketplace({
   onDecrementItem,
   onOpenCart,
 }: CustomerMarketplaceProps) {
+  const activeStore = getStoreConfig(selectedStore);
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const sortedProducts = sortProductsByAvailability(products);
   const filteredProducts = normalizedQuery
@@ -91,6 +97,16 @@ export function CustomerMarketplace({
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-3">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-medium text-[#0F5132]">
+            {activeStore.name} · Self pickup at the designated room
+          </p>
+          <StoreSelector
+            compact
+            selectedStore={selectedStore}
+            onSelectStore={onSelectStore}
+          />
+        </div>
         {/* Search Bar */}
         <div className="relative">
           <Search
@@ -126,6 +142,9 @@ export function CustomerMarketplace({
             <p className="text-xs text-neutral-500">
               Your favourites, just a few taps away.
             </p>
+            <p className="mt-2.5 rounded-lg border border-emerald-200/80 bg-emerald-50/60 px-3 py-2 text-xs font-medium text-neutral-700">
+              🔄 Items may be restocked if an order is cancelled. Keep checking the store for availability!
+            </p>
           </div>
 
           {loading ? (
@@ -149,8 +168,8 @@ export function CustomerMarketplace({
             <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-8 text-center">
               <p className="text-sm font-medium text-neutral-700">
                 {normalizedQuery
-                  ? `No snacks matching "${searchQuery.trim()}".`
-                  : 'No snacks are currently listed.'}
+                  ? `No snacks matching "${searchQuery.trim()}" in ${activeStore.name}.`
+                  : `No snacks are currently listed in ${activeStore.name}.`}
               </p>
               {normalizedQuery && (
                 <button
@@ -305,7 +324,7 @@ export function CustomerMarketplace({
 
         {/* Clean Footer */}
         <footer className="mt-8 border-t border-neutral-100 py-4 text-center text-xs text-neutral-400">
-          NightBite
+          NightBite · {activeStore.name} · Self pickup at the designated room
         </footer>
       </main>
 
