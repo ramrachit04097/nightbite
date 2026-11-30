@@ -9,6 +9,7 @@ interface CustomerOrdersProps {
   orders: Order[];
   loading: boolean;
   serverOffsetMs: number;
+  pickupLocation: string;
   onExpireOverdue: () => Promise<void>;
   onBrowseSnacks: () => void;
 }
@@ -17,6 +18,7 @@ export function CustomerOrders({
   orders,
   loading,
   serverOffsetMs,
+  pickupLocation,
   onExpireOverdue,
   onBrowseSnacks,
 }: CustomerOrdersProps) {
@@ -97,7 +99,11 @@ export function CustomerOrders({
                 >
                   Active Order
                 </h2>
-                <ActiveOrderCard order={activeOrder} serverNowMs={nowMs} />
+                <ActiveOrderCard
+                  order={activeOrder}
+                  serverNowMs={nowMs}
+                  pickupLocation={pickupLocation}
+                />
               </section>
             )}
 
@@ -123,7 +129,15 @@ export function CustomerOrders({
   );
 }
 
-function ActiveOrderCard({ order, serverNowMs }: { order: Order; serverNowMs: number }) {
+function ActiveOrderCard({
+  order,
+  serverNowMs,
+  pickupLocation,
+}: {
+  order: Order;
+  serverNowMs: number;
+  pickupLocation: string;
+}) {
   const isAccepted = order.status === OrderStatus.ACCEPTED && order.collection_deadline;
   const countdown = isAccepted
     ? formatCountdown(order.collection_deadline!, serverNowMs)
@@ -147,8 +161,8 @@ function ActiveOrderCard({ order, serverNowMs }: { order: Order; serverNowMs: nu
         <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50/70 p-3.5">
           <div className="flex items-center justify-between text-xs text-neutral-700">
             <span className="inline-flex items-center gap-1.5 font-medium">
-              <MapPin className="w-3.5 h-3.5 text-[#0F5132]" aria-hidden="true" />
-              Collection location: <strong className="text-neutral-900">Hostel Room</strong>
+              <MapPin className="w-3.5 h-3.5 text-[#0F5132] shrink-0" aria-hidden="true" />
+              Collection location: <strong className="text-neutral-900">{pickupLocation}</strong>
             </span>
           </div>
 

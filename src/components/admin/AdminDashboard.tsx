@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   Loader2,
   LogOut,
+  MapPin,
   Moon,
   Package,
   RefreshCw,
@@ -19,6 +20,7 @@ import {
   cancelOrderAdmin,
   confirmCollectionAdmin,
   createProductAdmin,
+  DEFAULT_PICKUP_LOCATION,
   deleteOrdersAdmin,
   expireOverdueOrders,
   fetchAllOrdersAdmin,
@@ -29,6 +31,7 @@ import {
   getServerStatus,
   rejectOrderAdmin,
   resetRevenueAdmin,
+  setPickupLocationAdmin,
   setStoreStatusAdmin,
   toggleBlockCustomerAdmin,
   updateProductAdmin,
@@ -65,11 +68,16 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
   const [storeStatus, setStoreStatus] = useState<StoreStatus>({
     is_open: true,
     closed_message: '',
+    pickup_location: DEFAULT_PICKUP_LOCATION,
   });
   const [storeToggleBusy, setStoreToggleBusy] = useState(false);
   const [storeStatusError, setStoreStatusError] = useState<string | null>(null);
   const [closeModalOpen, setCloseModalOpen] = useState(false);
   const [closeMessageDraft, setCloseMessageDraft] = useState('');
+  const [pickupModalOpen, setPickupModalOpen] = useState(false);
+  const [pickupDraft, setPickupDraft] = useState(DEFAULT_PICKUP_LOCATION);
+  const [pickupSaving, setPickupSaving] = useState(false);
+  const [pickupError, setPickupError] = useState<string | null>(null);
 
   const loadOrdersAndProducts = useCallback(async () => {
     try {
@@ -215,6 +223,30 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
     }
   };
 
+  const openPickupModal = () => {
+    setPickupError(null);
+    setPickupDraft(storeStatus.pickup_location || DEFAULT_PICKUP_LOCATION);
+    setPickupModalOpen(true);
+  };
+
+  const handleSavePickupLocation = async () => {
+    if (!pickupDraft.trim()) {
+      setPickupError('Enter a pickup location.');
+      return;
+    }
+    setPickupError(null);
+    setPickupSaving(true);
+    try {
+      const updated = await setPickupLocationAdmin(pickupDraft);
+      setStoreStatus(updated);
+      setPickupModalOpen(false);
+    } catch (err) {
+      setPickupError(extractErrorMessage(err, 'Failed to update pickup location.'));
+    } finally {
+      setPickupSaving(false);
+    }
+  };
+
   const navItems: { id: AdminSection; label: string; Icon: typeof LayoutDashboard }[] = [
     { id: 'overview', label: 'Overview', Icon: LayoutDashboard },
     { id: 'orders', label: 'Orders', Icon: ClipboardList },
@@ -300,6 +332,18 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {/* Edit Pickup Location Button */}
+              <button
+                type="button"
+                onClick={openPickupModal}
+                title={`Current pickup: ${storeStatus.pickup_location}`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-neutral-200 bg-white px-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50 max-w-[200px]"
+              >
+                <MapPin className="w-3.5 h-3.5 text-[#0F5132] shrink-0" aria-hidden="true" />
+                <span className="truncate">{storeStatus.pickup_location}</span>
+                <span className="text-[10px] font-semibold text-[#0F5132] shrink-0">Edit</span>
+              </button>
+
               {/* Live Store Open / Store Close Buttons */}
               <div
                 className="inline-flex items-center rounded-md border border-neutral-200 bg-neutral-100 p-0.5"
@@ -602,6 +646,88 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
               >
                 {storeToggleBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Confirm Close</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Pickup Location Modal */}
+      {pickupModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pickup-location-title"
+        >
+          <div className="w-full max-w-md rounded-lg border border-neutral-200 bg-white p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2
+                  id="pickup-location-title"
+                  className="font-display text-base font-bold text-neutral-900"
+                >
+                  Edit Pickup Location
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-neutral-500">
+                  Update where students collect their orders. Changes appear live for all users immediately.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={pickupSaving}
+                onClick={() => setPickupModalOpen(false)}
+                aria-label="Cancel"
+                className="rounded-md p-1 text-neutral-400 hover:text-neutral-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {pickupError && (
+              <div
+                role="alert"
+                className="mt-3 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{pickupError}</span>
+              </div>
+            )}
+
+            <div className="mt-4">
+              <label
+                htmlFor="pickup-location-input"
+                className="block text-xs font-medium text-neutral-700"
+              >
+                Pickup Location
+              </label>
+              <input
+                id="pickup-location-input"
+                type="text"
+                value={pickupDraft}
+                onChange={(e) => setPickupDraft(e.target.value)}
+                placeholder="e.g. Room 204, B-Block Hostel"
+                className="mt-1.5 h-10 w-full rounded-md border border-neutral-300 px-3 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-[#0F5132] focus:outline-none"
+              />
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                disabled={pickupSaving}
+                onClick={() => setPickupModalOpen(false)}
+                className="min-h-[40px] rounded-md border border-neutral-300 bg-white px-4 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={pickupSaving}
+                onClick={() => void handleSavePickupLocation()}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-md bg-[#0F5132] px-4 text-xs font-semibold text-white hover:bg-[#0B3D26] disabled:opacity-60"
+              >
+                {pickupSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Save Location</span>
               </button>
             </div>
           </div>

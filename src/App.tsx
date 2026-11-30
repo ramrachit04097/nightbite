@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { getSupabase, initSupabase } from './lib/supabase';
 import {
   checkIsAdmin,
+  DEFAULT_PICKUP_LOCATION,
   ensureCustomerProfile,
   expireOverdueOrders,
   fetchActiveProducts,
@@ -64,6 +65,7 @@ export default function App() {
   const [storeStatus, setStoreStatus] = useState<StoreStatus>({
     is_open: true,
     closed_message: '',
+    pickup_location: DEFAULT_PICKUP_LOCATION,
   });
 
   const navigate = useCallback((nextRoute: AppRoute) => {
@@ -183,7 +185,11 @@ export default function App() {
 
       const [sessionRes, initialStoreStatus] = await Promise.all([
         client.auth.getSession(),
-        fetchStoreStatus().catch(() => ({ is_open: true, closed_message: '' })),
+        fetchStoreStatus().catch(() => ({
+          is_open: true,
+          closed_message: '',
+          pickup_location: DEFAULT_PICKUP_LOCATION,
+        })),
       ]);
       setStoreStatus(initialStoreStatus);
 
@@ -568,6 +574,7 @@ export default function App() {
           cartQuantities={cartQuantities}
           totalCartItems={totalCartItems}
           customerUserId={customerUserId}
+          pickupLocation={storeStatus.pickup_location}
           onSignOut={handleAdminSignOut}
           onIncrementItem={handleIncrementCart}
           onDecrementItem={handleDecrementCart}
@@ -581,6 +588,7 @@ export default function App() {
           cartQuantities={cartQuantities}
           isBlocked={Boolean(serverStatus?.is_blocked)}
           hasOrderedToday={Boolean(serverStatus?.has_ordered_today)}
+          pickupLocation={storeStatus.pickup_location}
           onIncrementItem={handleIncrementCart}
           onDecrementItem={handleDecrementCart}
           onContinueShopping={() => setActiveTab('home')}
@@ -594,6 +602,7 @@ export default function App() {
           orders={orders}
           loading={loadingOrders}
           serverOffsetMs={serverOffsetMs}
+          pickupLocation={storeStatus.pickup_location}
           onExpireOverdue={handleExpireOverdue}
           onBrowseSnacks={() => setActiveTab('home')}
         />

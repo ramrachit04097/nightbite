@@ -103,21 +103,48 @@ export async function expireOverdueOrders(): Promise<number> {
   return Number(data ?? 0);
 }
 
+export const DEFAULT_PICKUP_LOCATION = 'Hostel Room';
+
+function parseStoreStatusPayload(
+  raw: Record<string, unknown> | null | undefined,
+  updatedAt?: string,
+): StoreStatus {
+  const loc = typeof raw?.pickup_location === 'string' ? raw.pickup_location.trim() : '';
+  return {
+    is_open: typeof raw?.is_open === 'boolean' ? raw.is_open : true,
+    closed_message: typeof raw?.closed_message === 'string' ? raw.closed_message : '',
+    pickup_location: loc || DEFAULT_PICKUP_LOCATION,
+    updated_at: updatedAt,
+  };
+}
+
 export async function fetchStoreStatus(): Promise<StoreStatus> {
   const client = requireSupabase();
+  const { data: rowData, error: rowError } = await client
+    .from('app_settings')
+    .select('value, updated_at')
+    .eq('key', 'store_status')
+    .maybeSingle();
+
+  if (!rowError && rowData) {
+    return parseStoreStatusPayload(
+      rowData.value as Record<string, unknown> | null,
+      rowData.updated_at as string | undefined,
+    );
+  }
+
   const { data, error } = await client.rpc('get_store_status');
   if (error) {
     if (error.message.includes('get_store_status') || error.message.includes('app_settings')) {
-      return { is_open: true, closed_message: '' };
+      return {
+        is_open: true,
+        closed_message: '',
+        pickup_location: DEFAULT_PICKUP_LOCATION,
+      };
     }
     throw new Error(error.message);
   }
-  const payload = (data ?? {}) as Partial<StoreStatus>;
-  return {
-    is_open: payload.is_open ?? true,
-    closed_message: payload.closed_message ?? '',
-    updated_at: payload.updated_at,
-  };
+  return parseStoreStatusPayload(data as Record<string, unknown> | null);
 }
 
 export async function setStoreStatusAdmin(
@@ -125,24 +152,88 @@ export async function setStoreStatusAdmin(
   closedMessage = '',
 ): Promise<StoreStatus> {
   const client = requireSupabase();
-  const { data, error } = await client.rpc('admin_set_store_status', {
-    p_is_open: isOpen,
-    p_closed_message: closedMessage.trim(),
-  });
+  const current = await fetchStoreStatus().catch(() => ({
+    is_open: true,
+    closed_message: '',
+    pickup_location: DEFAULT_PICKUP_LOCATION,
+  }));
+
+  const nowIso = new Date().toISOString();
+  const payload = {
+    is_open: isOpen,
+    closed_message: isOpen ? '' : closedMessage.trim(),
+    pickup_location: current.pickup_location || DEFAULT_PICKUP_LOCATION,
+  };
+
+  const { data, error } = await client
+    .from('app_settings')
+    .upsert(
+      {
+        key: 'store_status',
+        value: payload,
+        updated_at: nowIso,
+      },
+      { onConflict: 'key' },
+    )
+    .select('value, updated_at')
+    .single();
+
   if (error) {
-    if (error.message.includes('admin_set_store_status') || error.message.includes('app_settings')) {
+    if (error.message.includes('app_settings')) {
       throw new Error(
         'Database update required: run supabase/migrations/003_store_status.sql in your Supabase SQL Editor.',
       );
     }
     throw new Error(error.message);
   }
-  const payload = (data ?? {}) as Partial<StoreStatus>;
-  return {
-    is_open: payload.is_open ?? isOpen,
-    closed_message: payload.closed_message ?? '',
-    updated_at: payload.updated_at,
+
+  return parseStoreStatusPayload(
+    data?.value as Record<string, unknown> | null,
+    data?.updated_at as string | undefined,
+  );
+}
+
+export async function setPickupLocationAdmin(pickupLocation: string): Promise<StoreStatus> {
+  const trimmed = pickupLocation.trim();
+  if (!trimmed) {
+    throw new Error('Enter a valid pickup location.');
+  }
+
+  const client = requireSupabase();
+  const current = await fetchStoreStatus().catch(() => ({
+    is_open: true,
+    closed_message: '',
+    pickup_location: DEFAULT_PICKUP_LOCATION,
+  }));
+
+  const nowIso = new Date().toISOString();
+  const payload = {
+    is_open: current.is_open,
+    closed_message: current.closed_message,
+    pickup_location: trimmed,
   };
+
+  const { data, error } = await client
+    .from('app_settings')
+    .upsert(
+      {
+        key: 'store_status',
+        value: payload,
+        updated_at: nowIso,
+      },
+      { onConflict: 'key' },
+    )
+    .select('value, updated_at')
+    .single();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return parseStoreStatusPayload(
+    data?.value as Record<string, unknown> | null,
+    data?.updated_at as string | undefined,
+  );
 }
 
 // ============================================================================

@@ -12,6 +12,7 @@ interface CustomerMarketplaceProps {
   cartQuantities: Record<string, number>;
   totalCartItems: number;
   customerUserId: string;
+  pickupLocation: string;
   onSignOut: () => void;
   onIncrementItem: (product: Product) => void;
   onDecrementItem: (productId: string) => void;
@@ -28,6 +29,7 @@ export function CustomerMarketplace({
   cartQuantities,
   totalCartItems,
   customerUserId,
+  pickupLocation,
   onIncrementItem,
   onDecrementItem,
   onOpenCart,
@@ -76,10 +78,10 @@ export function CustomerMarketplace({
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-3">
-        {/* Hostel Location Indicator */}
+        {/* Pickup Location Indicator */}
         <div className="mb-3 flex items-center gap-1.5 text-xs font-medium text-neutral-500">
           <MapPin className="w-3.5 h-3.5 text-[#0F5132] shrink-0" aria-hidden="true" />
-          <span>Hostel Room Pickup</span>
+          <span>Pickup: {pickupLocation}</span>
         </div>
 
         {/* Search Bar */}
@@ -250,7 +252,7 @@ export function CustomerMarketplace({
 
         {/* Clean Footer */}
         <footer className="mt-8 border-t border-neutral-100 py-4 text-center text-xs text-neutral-400">
-          NightBite Hostel Store · Hostel Room Pickup
+          NightBite · Pickup: {pickupLocation}
         </footer>
       </main>
     </div>

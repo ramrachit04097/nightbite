@@ -71,6 +71,7 @@ export interface ServerStatus {
 export interface StoreStatus {
   is_open: boolean;
   closed_message: string;
+  pickup_location: string;
   updated_at?: string;
 }
 

@@ -18,6 +18,7 @@ interface CartAndCheckoutProps {
   cartQuantities: Record<string, number>;
   isBlocked: boolean;
   hasOrderedToday: boolean;
+  pickupLocation: string;
   onIncrementItem: (product: Product) => void;
   onDecrementItem: (productId: string) => void;
   onContinueShopping: () => void;
@@ -32,6 +33,7 @@ export function CartAndCheckout({
   cartQuantities,
   isBlocked,
   hasOrderedToday,
+  pickupLocation,
   onIncrementItem,
   onDecrementItem,
   onContinueShopping,
@@ -111,9 +113,9 @@ export function CartAndCheckout({
                   {formatINR(confirmedOrder.total_amount)}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-neutral-500">Collection Location</span>
-                <span className="font-medium text-neutral-900">Hostel Room</span>
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-neutral-500 shrink-0">Collection Location</span>
+                <span className="font-medium text-neutral-900 text-right">{pickupLocation}</span>
               </div>
             </div>
 
@@ -358,12 +360,12 @@ export function CartAndCheckout({
               </div>
             </div>
 
-            <div className="flex items-center justify-between rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm">
-              <span className="flex items-center gap-2 text-neutral-600">
+            <div className="flex items-center justify-between gap-4 rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm">
+              <span className="flex items-center gap-2 text-neutral-600 shrink-0">
                 <MapPin className="w-4 h-4 text-[#0F5132]" aria-hidden="true" />
                 <span>Collection location</span>
               </span>
-              <span className="font-semibold text-neutral-900">Hostel Room</span>
+              <span className="font-semibold text-neutral-900 text-right">{pickupLocation}</span>
             </div>
 
             <button
