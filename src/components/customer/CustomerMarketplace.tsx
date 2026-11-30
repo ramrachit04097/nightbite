@@ -3,7 +3,7 @@ import { getStoreConfig, type Product, type StoreId } from '../../types/database
 import {
   formatINR,
   getAvailableStock,
-  MIN_CART_ITEMS,
+  getEffectiveMinCartItems,
   sortProductsByAvailability,
 } from '../../utils/format';
 import { NightBiteLogo } from '../NightBiteLogo';
@@ -57,6 +57,7 @@ export function CustomerMarketplace({
   const soldOutProducts = filteredProducts.filter(
     (p) => getAvailableStock(p.total_stock, p.reserved_stock) <= 0,
   );
+  const minCartItems = getEffectiveMinCartItems(products);
 
   const shortId = customerUserId ? customerUserId.slice(0, 8) : 'guest';
 
@@ -327,25 +328,26 @@ export function CustomerMarketplace({
       {totalCartItems > 0 && (
         <div className="fixed bottom-14 left-0 right-0 z-30 border-t border-neutral-200 bg-white/95 backdrop-blur-xs px-4 py-2.5">
           <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
-            {totalCartItems < MIN_CART_ITEMS ? (
+            {totalCartItems < minCartItems ? (
               <p className="text-xs text-amber-800 font-medium">
-                <span className="font-display font-bold tabular-nums">{totalCartItems}</span> item in cart · Add{' '}
+                <span className="font-display font-bold tabular-nums">{totalCartItems}</span>{' '}
+                {totalCartItems === 1 ? 'item' : 'items'} in cart · Add{' '}
                 <span className="font-display font-bold tabular-nums">
-                  {MIN_CART_ITEMS - totalCartItems}
+                  {minCartItems - totalCartItems}
                 </span>{' '}
-                more (min {MIN_CART_ITEMS} items to order)
+                more (min {minCartItems} items to order)
               </p>
             ) : (
               <p className="text-xs text-neutral-700 font-medium">
                 <span className="font-display font-bold tabular-nums text-[#0F5132]">
                   {totalCartItems}
                 </span>{' '}
-                items in cart · Ready to checkout
+                {totalCartItems === 1 ? 'item' : 'items'} in cart · Ready to checkout
               </p>
             )}
             <button
               type="button"
-              disabled={totalCartItems < MIN_CART_ITEMS}
+              disabled={totalCartItems < minCartItems}
               onClick={onOpenCheckout}
               className="shrink-0 rounded-md bg-[#0F5132] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0B3D26] disabled:cursor-not-allowed disabled:opacity-50"
             >

@@ -688,6 +688,7 @@ DECLARE
   v_order_number text;
   v_total numeric(10, 2) := 0;
   v_total_qty integer := 0;
+  v_store_available_stock integer := 0;
   v_item record;
   v_product public.products;
   v_available integer;
@@ -799,7 +800,13 @@ BEGIN
   SELECT COALESCE(SUM(quantity), 0)::integer INTO v_total_qty
   FROM tmp_requested_items;
 
-  IF v_total_qty < 2 THEN
+  SELECT COALESCE(SUM(GREATEST(0, p.total_stock - p.reserved_stock)), 0)::integer
+  INTO v_store_available_stock
+  FROM public.products p
+  WHERE p.store_id = p_store_id
+    AND p.is_active = true;
+
+  IF v_total_qty < 2 AND v_store_available_stock >= 2 THEN
     RAISE EXCEPTION 'MIN_CART_QUANTITY: Minimum order quantity is 2 items.';
   END IF;
 

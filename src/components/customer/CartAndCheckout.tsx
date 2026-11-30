@@ -16,7 +16,7 @@ import {
   type Product,
   type StoreId,
 } from '../../types/database';
-import { formatINR, getAvailableStock, MIN_CART_ITEMS } from '../../utils/format';
+import { formatINR, getAvailableStock, getEffectiveMinCartItems } from '../../utils/format';
 import { NightBiteLogo } from '../NightBiteLogo';
 import { ProductImage } from '../ProductImage';
 
@@ -74,8 +74,9 @@ export function CartAndCheckout({
       qty <= product.total_stock &&
       qty > getAvailableStock(product.total_stock, product.reserved_stock),
   );
-  const belowMinItems = totalItems < MIN_CART_ITEMS;
-  const itemsNeeded = Math.max(0, MIN_CART_ITEMS - totalItems);
+  const minCartItems = getEffectiveMinCartItems(products);
+  const belowMinItems = totalItems < minCartItems;
+  const itemsNeeded = Math.max(0, minCartItems - totalItems);
 
   const canDirectCheckout =
     !isBlocked && !hasActiveOrder && hardStockIssues.length === 0 && !belowMinItems;
@@ -308,7 +309,7 @@ export function CartAndCheckout({
             <div className="flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span>
-                Minimum order is <strong>{MIN_CART_ITEMS} items</strong>. Add{' '}
+                Minimum order is <strong>{minCartItems} items</strong>. Add{' '}
                 <strong>{itemsNeeded} more item{itemsNeeded > 1 ? 's' : ''}</strong> to proceed to checkout.
               </span>
             </div>
@@ -423,7 +424,7 @@ export function CartAndCheckout({
               className="flex h-12 w-full items-center justify-center rounded-lg bg-[#0F5132] px-4 text-sm font-semibold tracking-wide text-white transition-colors hover:bg-[#0B3D26] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {belowMinItems
-                ? `ADD ${itemsNeeded} MORE ITEM${itemsNeeded > 1 ? 'S' : ''} (MIN ${MIN_CART_ITEMS})`
+                ? `ADD ${itemsNeeded} MORE ITEM${itemsNeeded > 1 ? 'S' : ''} (MIN ${minCartItems})`
                 : 'CHECKOUT'}
             </button>
           </>

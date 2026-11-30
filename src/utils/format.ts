@@ -161,6 +161,16 @@ export function getAvailableStock(totalStock: number, reservedStock: number): nu
   return Math.max(0, (totalStock ?? 0) - (reservedStock ?? 0));
 }
 
+export function getEffectiveMinCartItems(
+  products: { total_stock: number; reserved_stock: number; is_active?: boolean }[],
+): number {
+  const totalAvailable = products.reduce((sum, p) => {
+    if (p.is_active === false) return sum;
+    return sum + getAvailableStock(p.total_stock, p.reserved_stock);
+  }, 0);
+  return totalAvailable > 0 && totalAvailable < MIN_CART_ITEMS ? 1 : MIN_CART_ITEMS;
+}
+
 export function sortProductsByAvailability<
   T extends { name: string; total_stock: number; reserved_stock: number },
 >(products: T[]): T[] {

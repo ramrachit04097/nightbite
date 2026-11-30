@@ -33,9 +33,9 @@ import {
 import {
   extractErrorMessage,
   getAvailableStock,
+  getEffectiveMinCartItems,
   getISTDateString,
   isStoreCurrentlyOpen,
-  MIN_CART_ITEMS,
 } from './utils/format';
 import {
   playOrderConfirmedPing,
@@ -693,10 +693,11 @@ export default function App() {
       .map(([product_id, quantity]) => ({ product_id, quantity }));
 
     const totalQty = items.reduce((sum, item) => sum + item.quantity, 0);
-    if (totalQty < MIN_CART_ITEMS) {
-      const needed = MIN_CART_ITEMS - totalQty;
+    const minCartItems = getEffectiveMinCartItems(products);
+    if (totalQty < minCartItems) {
+      const needed = minCartItems - totalQty;
       throw new Error(
-        `Minimum order quantity is ${MIN_CART_ITEMS} items. Please add ${needed} more item${needed > 1 ? 's' : ''} to your cart.`,
+        `Minimum order quantity is ${minCartItems} items. Please add ${needed} more item${needed > 1 ? 's' : ''} to your cart.`,
       );
     }
 
