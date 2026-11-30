@@ -47,6 +47,7 @@ export interface Order {
   collected_at: string | null;
   cancelled_at: string | null;
   expired_at: string | null;
+  deadline_extended?: boolean;
   order_items?: OrderItem[];
 }
 

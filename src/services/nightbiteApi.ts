@@ -422,6 +422,23 @@ export async function placeCustomerOrder(items: CartItem[]): Promise<PlaceOrderR
   return data as PlaceOrderResult;
 }
 
+export async function extendOrderDeadlineCustomer(orderId: string): Promise<Order> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('extend_order_deadline', {
+    p_order_id: orderId,
+  });
+
+  if (error) {
+    if (error.message.includes('extend_order_deadline')) {
+      throw new Error(
+        'Database update required: run supabase/migrations/006_extend_collection_deadline.sql in your Supabase SQL Editor.',
+      );
+    }
+    throw new Error(error.message);
+  }
+  return data as Order;
+}
+
 export async function fetchCustomerOrders(userId: string): Promise<Order[]> {
   const client = requireSupabase();
   const { data, error } = await client

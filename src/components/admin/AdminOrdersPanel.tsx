@@ -405,7 +405,10 @@ export function AdminOrdersPanel({
                       <span>Accepted: {formatISTDateTime(order.accepted_at)}</span>
                     )}
                     {order.collection_deadline && (
-                      <span>Deadline: {formatISTDateTime(order.collection_deadline)}</span>
+                      <span>
+                        Deadline: {formatISTDateTime(order.collection_deadline)}
+                        {order.deadline_extended ? ' (+5m extended)' : ''}
+                      </span>
                     )}
                     {countdown && (
                       <span className="font-mono font-semibold tabular-nums text-[#0F5132]">

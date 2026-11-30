@@ -6,6 +6,7 @@ import {
   DEFAULT_PICKUP_LOCATION,
   ensureCustomerProfile,
   expireOverdueOrders,
+  extendOrderDeadlineCustomer,
   fetchActiveProducts,
   fetchCartItems,
   fetchCustomerOrders,
@@ -45,6 +46,7 @@ import { CartAndCheckout } from './components/customer/CartAndCheckout';
 import { CustomerMarketplace } from './components/customer/CustomerMarketplace';
 import { CustomerOrders } from './components/customer/CustomerOrders';
 import { GuestWelcomeScreen } from './components/customer/GuestWelcomeScreen';
+import { PickupConfirmedModal } from './components/customer/PickupConfirmedModal';
 import { StoreClosedView } from './components/customer/StoreClosedView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
@@ -83,6 +85,14 @@ export default function App() {
     reopen_at: null,
   });
   const [storeClockMs, setStoreClockMs] = useState(() => Date.now());
+  const [dismissedPopupOrderIds, setDismissedPopupOrderIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('nightbite_pickup_popup_seen');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const prevOrderStatusMapRef = useRef<Map<string, OrderStatus> | null>(null);
 
   const navigate = useCallback((nextRoute: AppRoute) => {
@@ -597,6 +607,29 @@ export default function App() {
     }
   }, [customerUserId, refreshCustomerOrdersAndStatus, refreshProducts]);
 
+  const handleExtendDeadline = useCallback(
+    async (orderId: string) => {
+      await extendOrderDeadlineCustomer(orderId);
+      if (customerUserId) {
+        await refreshCustomerOrdersAndStatus(customerUserId);
+      }
+    },
+    [customerUserId, refreshCustomerOrdersAndStatus],
+  );
+
+  const dismissPickupPopup = useCallback((orderId: string) => {
+    setDismissedPopupOrderIds((prev) => {
+      if (prev.includes(orderId)) return prev;
+      const next = [...prev, orderId].slice(-20);
+      try {
+        window.localStorage.setItem('nightbite_pickup_popup_seen', JSON.stringify(next));
+      } catch {
+        // Ignore storage write errors
+      }
+      return next;
+    });
+  }, []);
+
   // Normalize unauthenticated /admin visits to /admin/login
   useEffect(() => {
     if (!booting && route === 'admin-dashboard' && !isAdminSession) {
@@ -662,6 +695,26 @@ export default function App() {
   const hasActiveOrder = orders.some(
     (o) => o.status === OrderStatus.PENDING || o.status === OrderStatus.ACCEPTED,
   );
+  const confirmedPickupOrder = orders.find(
+    (o) =>
+      o.status === OrderStatus.ACCEPTED &&
+      Boolean(o.collection_deadline) &&
+      !dismissedPopupOrderIds.includes(o.id),
+  );
+
+  const pickupPopup = confirmedPickupOrder ? (
+    <PickupConfirmedModal
+      order={confirmedPickupOrder}
+      pickupLocation={storeStatus.pickup_location}
+      serverOffsetMs={serverOffsetMs}
+      onExtendDeadline={handleExtendDeadline}
+      onViewOrder={() => {
+        dismissPickupPopup(confirmedPickupOrder.id);
+        setActiveTab('orders');
+      }}
+      onDismiss={() => dismissPickupPopup(confirmedPickupOrder.id)}
+    />
+  ) : null;
 
   // When store is closed, show live closed screen with timer & admin message (still allow viewing Orders tab)
   const storeIsOpenNow = isStoreCurrentlyOpen(storeStatus, storeClockMs);
@@ -681,6 +734,7 @@ export default function App() {
           hasActiveOrder={hasActiveOrder}
           onSelectTab={setActiveTab}
         />
+        {pickupPopup}
         <OfflineIndicator />
       </>
     );
@@ -697,7 +751,6 @@ export default function App() {
           cartQuantities={cartQuantities}
           totalCartItems={totalCartItems}
           customerUserId={customerUserId}
-          pickupLocation={storeStatus.pickup_location}
           onSignOut={handleAdminSignOut}
           onIncrementItem={handleIncrementCart}
           onDecrementItem={handleDecrementCart}
@@ -711,7 +764,6 @@ export default function App() {
           cartQuantities={cartQuantities}
           isBlocked={Boolean(serverStatus?.is_blocked)}
           hasOrderedToday={Boolean(serverStatus?.has_ordered_today)}
-          pickupLocation={storeStatus.pickup_location}
           onIncrementItem={handleIncrementCart}
           onDecrementItem={handleDecrementCart}
           onContinueShopping={() => setActiveTab('home')}
@@ -727,6 +779,7 @@ export default function App() {
           serverOffsetMs={serverOffsetMs}
           pickupLocation={storeStatus.pickup_location}
           onExpireOverdue={handleExpireOverdue}
+          onExtendDeadline={handleExtendDeadline}
           onBrowseSnacks={() => setActiveTab('home')}
         />
       )}
@@ -737,6 +790,7 @@ export default function App() {
         hasActiveOrder={hasActiveOrder}
         onSelectTab={setActiveTab}
       />
+      {pickupPopup}
       <OfflineIndicator />
     </>
   );

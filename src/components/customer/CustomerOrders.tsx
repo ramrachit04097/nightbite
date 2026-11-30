@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Clock, MapPin, ReceiptText } from 'lucide-react';
+import { AlertCircle, Clock, Loader2, MapPin, Plus, ReceiptText } from 'lucide-react';
 import { OrderStatus, type Order } from '../../types/database';
-import { formatCountdown, formatINR, formatISTDateTime } from '../../utils/format';
+import {
+  extractErrorMessage,
+  formatCountdown,
+  formatINR,
+  formatISTDateTime,
+} from '../../utils/format';
 import { NightBiteLogo } from '../NightBiteLogo';
 import { ProductImage } from '../ProductImage';
 import { StatusLabel } from '../StatusLabel';
@@ -12,6 +17,7 @@ interface CustomerOrdersProps {
   serverOffsetMs: number;
   pickupLocation: string;
   onExpireOverdue: () => Promise<void>;
+  onExtendDeadline: (orderId: string) => Promise<void>;
   onBrowseSnacks: () => void;
 }
 
@@ -21,6 +27,7 @@ export function CustomerOrders({
   serverOffsetMs,
   pickupLocation,
   onExpireOverdue,
+  onExtendDeadline,
   onBrowseSnacks,
 }: CustomerOrdersProps) {
   const [nowMs, setNowMs] = useState(() => Date.now() + serverOffsetMs);
@@ -105,6 +112,7 @@ export function CustomerOrders({
                   order={activeOrder}
                   serverNowMs={nowMs}
                   pickupLocation={pickupLocation}
+                  onExtendDeadline={onExtendDeadline}
                 />
               </section>
             )}
@@ -135,15 +143,41 @@ function ActiveOrderCard({
   order,
   serverNowMs,
   pickupLocation,
+  onExtendDeadline,
 }: {
   order: Order;
   serverNowMs: number;
   pickupLocation: string;
+  onExtendDeadline: (orderId: string) => Promise<void>;
 }) {
+  const [extending, setExtending] = useState(false);
+  const [extendError, setExtendError] = useState<string | null>(null);
+
   const isAccepted = order.status === OrderStatus.ACCEPTED && order.collection_deadline;
   const countdown = isAccepted
     ? formatCountdown(order.collection_deadline!, serverNowMs)
     : null;
+
+  const isExtended =
+    Boolean(order.deadline_extended) ||
+    Boolean(
+      order.accepted_at &&
+        order.collection_deadline &&
+        new Date(order.collection_deadline).getTime() - new Date(order.accepted_at).getTime() >=
+          18 * 60_000,
+    );
+
+  const handleExtend = async () => {
+    setExtendError(null);
+    setExtending(true);
+    try {
+      await onExtendDeadline(order.id);
+    } catch (err) {
+      setExtendError(extractErrorMessage(err, 'Could not add 5 minutes.'));
+    } finally {
+      setExtending(false);
+    }
+  };
 
   return (
     <div className="rounded-lg border-2 border-[#0F5132] bg-white p-4">
@@ -160,31 +194,72 @@ function ActiveOrderCard({
       </div>
 
       {isAccepted && countdown ? (
-        <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50/70 p-3.5">
-          <div className="flex items-center justify-between text-xs text-neutral-700">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <MapPin className="w-3.5 h-3.5 text-[#0F5132] shrink-0" aria-hidden="true" />
-              Collection location: <strong className="text-neutral-900">{pickupLocation}</strong>
-            </span>
+        <div className="mt-4 space-y-3">
+          {/* Big Pickup Location Card shown only after admin confirms */}
+          <div className="rounded-lg border-2 border-[#0F5132] bg-emerald-50/80 p-4 text-center">
+            <p className="inline-flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#0F5132]">
+              <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Pickup Location</span>
+            </p>
+            <p className="mt-1.5 font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-neutral-950 break-words">
+              {pickupLocation}
+            </p>
           </div>
 
-          <div className="mt-3 flex items-baseline justify-between">
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-700">
-              <Clock className="w-3.5 h-3.5 text-[#0F5132]" aria-hidden="true" />
-              Countdown
-            </span>
-            <span className="font-mono text-2xl font-bold tabular-nums text-[#0F5132]">
-              {countdown.label}
-            </span>
-          </div>
+          {/* Live Collection Countdown + 5-min once button */}
+          <div className="rounded-md border border-emerald-200 bg-emerald-50/50 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-700">
+                  <Clock className="w-3.5 h-3.5 text-[#0F5132]" aria-hidden="true" />
+                  <span>Countdown</span>
+                </span>
+                <p className="font-mono text-2xl font-bold tabular-nums text-[#0F5132]">
+                  {countdown.label}
+                </p>
+              </div>
 
-          <p className="mt-2 text-xs font-medium text-neutral-700">
-            Please collect your order within 15 minutes.
-          </p>
+              {isExtended ? (
+                <span className="rounded-md border border-emerald-200 bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-[#0F5132]">
+                  +5 min added
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={extending || countdown.isExpired}
+                  onClick={() => void handleExtend()}
+                  className="inline-flex h-9 items-center gap-1 rounded-md border border-[#0F5132] bg-white px-3 text-xs font-bold text-[#0F5132] transition-colors hover:bg-[#0F5132] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {extending ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5" />
+                  )}
+                  <span>Add 5 Min</span>
+                </button>
+              )}
+            </div>
+
+            {extendError && (
+              <div
+                role="alert"
+                className="mt-2.5 flex items-start gap-2 rounded border border-red-200 bg-red-50 p-2 text-xs text-red-800"
+              >
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{extendError}</span>
+              </div>
+            )}
+
+            <p className="mt-2 text-xs font-medium text-neutral-700">
+              {isExtended
+                ? 'Extra 5 minutes added. Please collect your order before the timer ends.'
+                : 'Please collect your order within 15 minutes (or add 5 minutes once).'}
+            </p>
+          </div>
         </div>
       ) : (
         <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-          Waiting for order confirmation from the NightBite team.
+          Waiting for order confirmation from the NightBite team. Pickup location will appear once confirmed.
         </div>
       )}
 

@@ -141,7 +141,7 @@ export function GuestWelcomeScreen({
       </main>
 
       <footer className="mx-auto w-full max-w-sm pt-8 flex items-center justify-between text-xs text-neutral-400">
-        <span>Pickup: {storeStatus.pickup_location}</span>
+        <span>NightBite</span>
         <button
           type="button"
           onClick={onOpenAdminLogin}
