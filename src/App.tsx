@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { getSupabase, initSupabase } from './lib/supabase';
 import {
@@ -30,6 +30,13 @@ import {
   getISTDateString,
   MIN_CART_ITEMS,
 } from './utils/format';
+import {
+  playOrderConfirmedPing,
+  playOrderExpiredPing,
+  playOrderPlacedPing,
+  playOrderRejectedPing,
+  unlockNotificationAudio,
+} from './utils/sound';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { AdminLoginScreen } from './components/admin/AdminLoginScreen';
 import { BottomNav, type CustomerTab } from './components/customer/BottomNav';
@@ -73,6 +80,7 @@ export default function App() {
     closed_message: '',
     pickup_location: DEFAULT_PICKUP_LOCATION,
   });
+  const prevOrderStatusMapRef = useRef<Map<string, OrderStatus> | null>(null);
 
   const navigate = useCallback((nextRoute: AppRoute) => {
     const path =
@@ -118,6 +126,7 @@ export default function App() {
       setServerStatus(statusData);
       setServerOffsetMs(new Date(statusData.server_now).getTime() - Date.now());
       setProducts(productsData);
+      prevOrderStatusMapRef.current = new Map(ordersData.map((o) => [o.id, o.status]));
       setOrders(ordersData);
       setCartQuantities(cartData);
     } catch {
@@ -164,19 +173,72 @@ export default function App() {
     }
   }, []);
 
-  const refreshCustomerOrdersAndStatus = useCallback(async (uid: string) => {
-    try {
-      const [statusData, ordersData] = await Promise.all([
-        getServerStatus(),
-        fetchCustomerOrders(uid),
-      ]);
-      setServerStatus(statusData);
-      setServerOffsetMs(new Date(statusData.server_now).getTime() - Date.now());
+  const syncCustomerOrdersWithSounds = useCallback((ordersData: Order[]) => {
+    const prevMap = prevOrderStatusMapRef.current;
+    if (prevMap === null) {
+      prevOrderStatusMapRef.current = new Map(ordersData.map((o) => [o.id, o.status]));
       setOrders(ordersData);
-    } catch {
-      // Ignore transient fetch errors
+      return;
+    }
+
+    let placed = false;
+    let confirmed = false;
+    let rejected = false;
+    let expired = false;
+
+    for (const order of ordersData) {
+      const prevStatus = prevMap.get(order.id);
+      if (prevStatus === undefined) {
+        if (order.status === OrderStatus.PENDING) {
+          placed = true;
+        } else if (order.status === OrderStatus.ACCEPTED) {
+          confirmed = true;
+        } else if (order.status === OrderStatus.REJECTED) {
+          rejected = true;
+        } else if (order.status === OrderStatus.EXPIRED) {
+          expired = true;
+        }
+      } else if (prevStatus !== order.status) {
+        if (order.status === OrderStatus.ACCEPTED) {
+          confirmed = true;
+        } else if (order.status === OrderStatus.REJECTED) {
+          rejected = true;
+        } else if (order.status === OrderStatus.EXPIRED) {
+          expired = true;
+        }
+      }
+    }
+
+    prevOrderStatusMapRef.current = new Map(ordersData.map((o) => [o.id, o.status]));
+    setOrders(ordersData);
+
+    if (confirmed) {
+      playOrderConfirmedPing();
+    } else if (rejected) {
+      playOrderRejectedPing();
+    } else if (expired) {
+      playOrderExpiredPing();
+    } else if (placed) {
+      playOrderPlacedPing();
     }
   }, []);
+
+  const refreshCustomerOrdersAndStatus = useCallback(
+    async (uid: string) => {
+      try {
+        const [statusData, ordersData] = await Promise.all([
+          getServerStatus(),
+          fetchCustomerOrders(uid),
+        ]);
+        setServerStatus(statusData);
+        setServerOffsetMs(new Date(statusData.server_now).getTime() - Date.now());
+        syncCustomerOrdersWithSounds(ordersData);
+      } catch {
+        // Ignore transient fetch errors
+      }
+    },
+    [syncCustomerOrdersWithSounds],
+  );
 
   const checkAndInitSession = useCallback(async () => {
     try {
@@ -236,6 +298,7 @@ export default function App() {
           if (!session?.user) {
             setCustomerUserId(null);
             setIsAdminSession(false);
+            prevOrderStatusMapRef.current = null;
             setOrders([]);
             setCartQuantities({});
             setServerStatus(null);
@@ -368,7 +431,7 @@ export default function App() {
       if (document.visibilityState === 'visible') {
         syncNow();
       }
-    }, 4000);
+    }, 3000);
 
     const handleFocusOrVisible = () => {
       if (document.visibilityState === 'visible') {
@@ -406,10 +469,12 @@ export default function App() {
   }, [customerUserId, serverStatus, serverOffsetMs, refreshCustomerOrdersAndStatus]);
 
   const handleContinueAsGuest = async () => {
+    unlockNotificationAudio();
     setGuestError(null);
     setGuestLoading(true);
     try {
       const uid = await signInAsGuest();
+      prevOrderStatusMapRef.current = null;
       setIsAdminSession(false);
       setCustomerUserId(uid);
       await loadCustomerData(uid);
@@ -422,6 +487,7 @@ export default function App() {
   };
 
   const handleAdminLogin = async (username: string, password: string) => {
+    unlockNotificationAudio();
     await signInAdmin(username, password);
     setIsAdminSession(true);
     setCustomerUserId(null);
@@ -467,6 +533,7 @@ export default function App() {
   };
 
   const handlePlaceOrder = async () => {
+    unlockNotificationAudio();
     const items = Object.entries(cartQuantities)
       .filter(([, qty]) => qty > 0)
       .map(([product_id, quantity]) => ({ product_id, quantity }));
@@ -480,6 +547,13 @@ export default function App() {
     }
 
     const result = await placeCustomerOrder(items);
+    playOrderPlacedPing();
+    if (prevOrderStatusMapRef.current) {
+      prevOrderStatusMapRef.current.set(result.order_id, result.status);
+    } else {
+      prevOrderStatusMapRef.current = new Map([[result.order_id, result.status]]);
+    }
+
     setCartQuantities({});
     if (customerUserId) {
       await refreshCustomerOrdersAndStatus(customerUserId);

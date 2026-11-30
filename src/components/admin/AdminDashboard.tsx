@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Boxes,
@@ -12,6 +12,8 @@ import {
   RefreshCw,
   Store,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { getSupabase } from '../../lib/supabase';
@@ -38,8 +40,20 @@ import {
   updateProductStockAdmin,
   uploadProductImage,
 } from '../../services/nightbiteApi';
-import type { CustomerSummary, Order, Product, StoreStatus } from '../../types/database';
+import {
+  OrderStatus,
+  type CustomerSummary,
+  type Order,
+  type Product,
+  type StoreStatus,
+} from '../../types/database';
 import { extractErrorMessage } from '../../utils/format';
+import {
+  isSoundMuted,
+  playNewOrderAdminPing,
+  setSoundMuted,
+  unlockNotificationAudio,
+} from '../../utils/sound';
 import { NightBiteLogo } from '../NightBiteLogo';
 import { AdminCustomersPanel } from './AdminCustomersPanel';
 import { AdminInventoryPanel } from './AdminInventoryPanel';
@@ -78,6 +92,8 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
   const [pickupDraft, setPickupDraft] = useState(DEFAULT_PICKUP_LOCATION);
   const [pickupSaving, setPickupSaving] = useState(false);
   const [pickupError, setPickupError] = useState<string | null>(null);
+  const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted());
+  const knownOrderIdsRef = useRef<Set<string> | null>(null);
 
   const loadOrdersAndProducts = useCallback(async () => {
     try {
@@ -90,6 +106,20 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
         fetchStoreStatus(),
       ]);
       setServerOffsetMs(new Date(statusData.server_now).getTime() - Date.now());
+
+      if (knownOrderIdsRef.current === null) {
+        knownOrderIdsRef.current = new Set(ordersData.map((o) => o.id));
+      } else {
+        const prevIds = knownOrderIdsRef.current;
+        const hasNewPendingOrder = ordersData.some(
+          (o) => !prevIds.has(o.id) && o.status === OrderStatus.PENDING,
+        );
+        knownOrderIdsRef.current = new Set(ordersData.map((o) => o.id));
+        if (hasNewPendingOrder) {
+          playNewOrderAdminPing();
+        }
+      }
+
       setOrders(ordersData);
       setProducts(productsData);
       setRevenueResetAt(resetAt);
@@ -170,7 +200,7 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
       if (document.visibilityState === 'visible') {
         void loadOrdersAndProducts();
       }
-    }, 6000);
+    }, 3000);
 
     const handleFocusOrVisible = () => {
       if (document.visibilityState === 'visible') {
@@ -377,6 +407,28 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
                   <span>Store Close</span>
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const nextMuted = !soundMuted;
+                  setSoundMuted(nextMuted);
+                  setSoundMutedState(nextMuted);
+                  if (!nextMuted) {
+                    unlockNotificationAudio();
+                    playNewOrderAdminPing();
+                  }
+                }}
+                aria-label={soundMuted ? 'Unmute order notification sound' : 'Mute order notification sound'}
+                title={soundMuted ? 'Order alert sound muted (click to enable)' : 'Order alert sound on'}
+                className={`inline-flex h-9 w-9 items-center justify-center rounded-md border transition-colors ${
+                  soundMuted
+                    ? 'border-neutral-200 bg-neutral-100 text-neutral-500 hover:bg-neutral-200'
+                    : 'border-emerald-200 bg-emerald-50/70 text-[#0F5132] hover:bg-emerald-100'
+                }`}
+              >
+                {soundMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
 
               <button
                 type="button"
