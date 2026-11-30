@@ -1,3 +1,5 @@
+import { getSupabaseBaseUrl, isProxyActive } from '../lib/supabase';
+
 export function formatINR(amount: number): string {
   const num = Number.isFinite(amount) ? amount : 0;
   return new Intl.NumberFormat('en-IN', {
@@ -82,6 +84,39 @@ export function sanitizeImageUrl(url: string | null | undefined): string | null 
   } catch {
     return null;
   }
+}
+
+const STORAGE_PUBLIC_PATH_RE = /(?:\/sb)?(\/storage\/v1\/object\/public\/.+)$/i;
+
+export function toCanonicalStorageUrl(url: string): string {
+  const safe = sanitizeImageUrl(url);
+  if (!safe) return url;
+  const match = safe.match(STORAGE_PUBLIC_PATH_RE);
+  if (!match) return safe;
+  return `${getSupabaseBaseUrl()}${match[1]}`;
+}
+
+export function resolveImageCandidates(url: string | null | undefined): {
+  primary: string | null;
+  fallback: string | null;
+} {
+  const safe = sanitizeImageUrl(url);
+  if (!safe) return { primary: null, fallback: null };
+
+  const match = safe.match(STORAGE_PUBLIC_PATH_RE);
+  if (!match) {
+    return { primary: safe, fallback: null };
+  }
+
+  const storagePath = match[1];
+  const directUrl = `${getSupabaseBaseUrl()}${storagePath}`;
+  const proxiedUrl =
+    typeof window !== 'undefined' ? `${window.location.origin}/sb${storagePath}` : `/sb${storagePath}`;
+
+  if (isProxyActive()) {
+    return { primary: proxiedUrl, fallback: directUrl };
+  }
+  return { primary: directUrl, fallback: proxiedUrl };
 }
 
 export function extractErrorMessage(err: unknown, fallback = 'Something went wrong.'): string {

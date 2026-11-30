@@ -1,11 +1,13 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const DEFAULT_SUPABASE_URL = 'https://ubdbelkeezmjiiiugoma.supabase.co';
+export const DEFAULT_SUPABASE_URL = 'https://ubdbelkeezmjiiiugoma.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InViZGJlbGtlZXptamlpaXVnb21hIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5NzY3MjUsImV4cCI6MjExMTU1MjcyNX0.VCo6MbXjl-6WPdHTrndHDS2ftIdOMxhObcrIauact-w';
 
 let supabaseInstance: SupabaseClient | null = null;
 let configuredFlag = false;
+let proxyActiveFlag = false;
+let directBaseUrl = DEFAULT_SUPABASE_URL;
 let configError: string | null = null;
 let initPromise: Promise<{ configured: boolean; error: string | null }> | null = null;
 
@@ -33,7 +35,11 @@ function createHttpProxiedClient(directUrl: string, anonKey: string): SupabaseCl
       const rewritten = `${localProxyOrigin}${input.pathname}${input.search}`;
       return fetch(rewritten, init);
     }
-    if (typeof Request !== 'undefined' && input instanceof Request && input.url.startsWith(normalizedOrigin)) {
+    if (
+      typeof Request !== 'undefined' &&
+      input instanceof Request &&
+      input.url.startsWith(normalizedOrigin)
+    ) {
       const rewritten = `${localProxyOrigin}${input.url.slice(normalizedOrigin.length)}`;
       return fetch(new Request(rewritten, input), init);
     }
@@ -79,6 +85,7 @@ export function resetSupabaseInit() {
   initPromise = null;
   supabaseInstance = null;
   configuredFlag = false;
+  proxyActiveFlag = false;
   configError = null;
 }
 
@@ -89,6 +96,17 @@ export async function initSupabase(): Promise<{
   if (initPromise) return initPromise;
 
   initPromise = (async () => {
+    const envUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || '';
+    const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() || '';
+
+    const activeUrl = (
+      !envUrl || envUrl.includes('your-project-ref') ? DEFAULT_SUPABASE_URL : envUrl
+    ).replace(/\/+$/, '');
+    const activeKey =
+      !envKey || envKey.includes('your-supabase-anon-key') ? DEFAULT_SUPABASE_ANON_KEY : envKey;
+
+    directBaseUrl = activeUrl;
+
     // 1. Prefer Express backend runtime proxy when /api/public-config is active (AI Studio / full-stack server)
     try {
       const res = await fetch('/api/public-config', { cache: 'no-store' });
@@ -103,6 +121,7 @@ export async function initSupabase(): Promise<{
         if (data.configured && data.anonKey) {
           supabaseInstance = createFullProxiedClient(data.anonKey);
           configuredFlag = true;
+          proxyActiveFlag = true;
           configError = null;
           return { configured: true, error: null };
         }
@@ -111,27 +130,20 @@ export async function initSupabase(): Promise<{
       // Static deployment (e.g. Vercel): fall through cleanly
     }
 
-    // 2. Resolve compile-time Vite env vars with pre-linked project defaults
-    const envUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || '';
-    const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() || '';
-
-    const activeUrl =
-      !envUrl || envUrl.includes('your-project-ref') ? DEFAULT_SUPABASE_URL : envUrl;
-    const activeKey =
-      !envKey || envKey.includes('your-supabase-anon-key') ? DEFAULT_SUPABASE_ANON_KEY : envKey;
-
+    // 2. Check whether static host rewrite (/sb -> Supabase) is active (e.g. Vercel vercel.json)
     try {
-      // Check whether static host rewrite (/sb -> Supabase) is active (e.g. Vercel vercel.json)
       const hasStaticProxy = await isProxyRouteAvailable(activeKey);
       supabaseInstance = hasStaticProxy
         ? createHttpProxiedClient(activeUrl, activeKey)
         : createDirectClient(activeUrl, activeKey);
 
       configuredFlag = true;
+      proxyActiveFlag = hasStaticProxy;
       configError = null;
       return { configured: true, error: null };
     } catch (err) {
       configuredFlag = false;
+      proxyActiveFlag = false;
       configError = err instanceof Error ? err.message : 'Failed to initialize Supabase client.';
       return { configured: false, error: configError };
     }
@@ -146,6 +158,14 @@ export function getSupabase(): SupabaseClient | null {
 
 export function isSupabaseConfigured(): boolean {
   return configuredFlag;
+}
+
+export function isProxyActive(): boolean {
+  return proxyActiveFlag;
+}
+
+export function getSupabaseBaseUrl(): string {
+  return directBaseUrl;
 }
 
 export function getSupabaseConfigError(): string | null {

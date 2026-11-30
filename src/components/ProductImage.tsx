@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Package } from 'lucide-react';
-import { sanitizeImageUrl } from '../utils/format';
+import { resolveImageCandidates } from '../utils/format';
 
 interface ProductImageProps {
   src: string | null | undefined;
@@ -10,10 +10,24 @@ interface ProductImageProps {
 }
 
 export function ProductImage({ src, alt, className = '', compact = false }: ProductImageProps) {
+  const { primary, fallback } = resolveImageCandidates(src);
+  const [activeSrc, setActiveSrc] = useState<string | null>(primary);
   const [hasError, setHasError] = useState(false);
-  const safeSrc = sanitizeImageUrl(src);
 
-  if (!safeSrc || hasError) {
+  useEffect(() => {
+    setActiveSrc(primary);
+    setHasError(false);
+  }, [primary]);
+
+  const handleImageError = () => {
+    if (fallback && activeSrc !== fallback) {
+      setActiveSrc(fallback);
+      return;
+    }
+    setHasError(true);
+  };
+
+  if (!activeSrc || hasError) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-neutral-100 text-neutral-400 select-none ${className}`}
@@ -32,11 +46,11 @@ export function ProductImage({ src, alt, className = '', compact = false }: Prod
 
   return (
     <img
-      src={safeSrc}
+      src={activeSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       loading="lazy"
-      onError={() => setHasError(true)}
+      onError={handleImageError}
       className={`object-contain p-2 bg-neutral-50 ${className}`}
     />
   );

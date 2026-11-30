@@ -67,7 +67,7 @@ export function CustomerMarketplace({
               className="relative inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 text-sm font-medium text-neutral-900 transition-colors hover:bg-neutral-50 shrink-0"
             >
               <ShoppingBag className="w-4 h-4 text-[#0F5132]" aria-hidden="true" />
-              <span className="font-mono tabular-nums text-xs font-semibold">
+              <span className="font-display tabular-nums text-xs font-bold tracking-tight">
                 {totalCartItems}
               </span>
             </button>
@@ -179,9 +179,17 @@ export function CustomerMarketplace({
                       <h2 className="mt-2 text-xs font-semibold leading-snug text-neutral-900 line-clamp-2 min-h-[2.2rem]">
                         {product.name}
                       </h2>
-                      <div className="mt-0.5 flex items-center justify-between text-[11px] text-neutral-500">
-                        <span>{product.pack_size}</span>
-                        <span className={`font-mono font-medium ${available <= 5 && available > 0 ? 'text-amber-700' : 'text-neutral-500'}`}>
+                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-neutral-500">{product.pack_size}</span>
+                        <span
+                          className={`font-display text-xs font-semibold tabular-nums tracking-tight ${
+                            isOutOfStock
+                              ? 'text-neutral-400'
+                              : available <= 5
+                                ? 'text-amber-700'
+                                : 'text-[#0F5132]'
+                          }`}
+                        >
                           {available > 0 ? `${available} left` : 'Sold out'}
                         </span>
                       </div>
@@ -218,7 +226,7 @@ export function CustomerMarketplace({
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
-                          <span className="min-w-[20px] text-center font-mono text-xs font-semibold tabular-nums">
+                          <span className="min-w-[22px] text-center font-display text-[13px] font-bold tabular-nums tracking-tight">
                             {qty}
                           </span>
                           <button

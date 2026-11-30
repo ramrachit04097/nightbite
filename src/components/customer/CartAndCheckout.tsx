@@ -274,7 +274,7 @@ export function CartAndCheckout({
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
-                        <span className="min-w-[20px] text-center font-mono text-xs font-semibold tabular-nums">
+                        <span className="min-w-[22px] text-center font-display text-[13px] font-bold tabular-nums tracking-tight">
                           {qty}
                         </span>
                         <button
@@ -336,7 +336,9 @@ export function CartAndCheckout({
                     <div className="min-w-0 pr-3">
                       <p className="font-medium text-neutral-900 truncate">
                         {product.name}{' '}
-                        <span className="font-mono text-xs text-neutral-500">× {qty}</span>
+                        <span className="font-display text-xs font-semibold tabular-nums text-neutral-500">
+                          × {qty}
+                        </span>
                       </p>
                       <p className="text-xs text-neutral-500">
                         {product.pack_size} · {formatINR(product.selling_price)} each

@@ -7,6 +7,7 @@ import type {
   Product,
   ServerStatus,
 } from '../types/database';
+import { toCanonicalStorageUrl } from '../utils/format';
 
 function requireSupabase() {
   const client = getSupabase();
@@ -232,7 +233,7 @@ export async function uploadProductImage(file: File): Promise<string> {
   if (uploadError) throw new Error(uploadError.message);
 
   const { data } = client.storage.from('product-images').getPublicUrl(fileName);
-  return data.publicUrl;
+  return toCanonicalStorageUrl(data.publicUrl);
 }
 
 // ============================================================================

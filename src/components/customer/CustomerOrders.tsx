@@ -187,7 +187,9 @@ function ActiveOrderCard({ order, serverNowMs }: { order: Order; serverNowMs: nu
               </p>
               <p className="text-xs text-neutral-500">
                 {item.pack_size_snapshot} · Qty{' '}
-                <span className="font-mono tabular-nums">{item.quantity}</span>
+                <span className="font-display font-semibold tabular-nums text-neutral-800">
+                  {item.quantity}
+                </span>
               </p>
             </div>
             <span className="font-mono text-xs font-semibold tabular-nums text-neutral-900">
@@ -236,7 +238,11 @@ function OrderHistoryCard({ order }: { order: Order }) {
                 {item.product_name_snapshot}
               </p>
               <p className="text-[11px] text-neutral-500">
-                Qty <span className="font-mono tabular-nums">{item.quantity}</span> ·{' '}
+                Qty{' '}
+                <span className="font-display font-semibold tabular-nums text-neutral-800">
+                  {item.quantity}
+                </span>{' '}
+                ·{' '}
                 <span className="font-mono tabular-nums">
                   {formatINR(item.unit_price_snapshot)}
                 </span>

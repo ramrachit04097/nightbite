@@ -97,7 +97,7 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
     return () => window.clearInterval(interval);
   }, [loadOrdersAndProducts, loadCustomers]);
 
-  // Supabase Realtime sync for orders, products, and users
+  // Supabase Realtime sync + resilient foreground polling fallback for orders, products, and users
   useEffect(() => {
     const client = getSupabase();
     if (!client) return;
@@ -127,7 +127,26 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
       )
       .subscribe();
 
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadOrdersAndProducts();
+      }
+    }, 6000);
+
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadOrdersAndProducts();
+        void loadCustomers();
+      }
+    };
+
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
+
     return () => {
+      window.clearInterval(pollInterval);
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
       void client.removeChannel(channel);
     };
   }, [loadOrdersAndProducts, loadCustomers]);

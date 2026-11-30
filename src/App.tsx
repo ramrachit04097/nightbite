@@ -98,14 +98,32 @@ export default function App() {
     }
   }, []);
 
+  const syncProductsAndClampCart = useCallback((productsData: Product[]) => {
+    setProducts(productsData);
+    setCartQuantities((prev) => {
+      const productMap = new Map(productsData.map((p) => [p.id, p]));
+      let changed = false;
+      const next: Record<string, number> = {};
+      for (const [productId, qty] of Object.entries(prev)) {
+        const product = productMap.get(productId);
+        if (!product) continue;
+        const available = getAvailableStock(product.total_stock, product.reserved_stock);
+        const clamped = Math.min(qty, Math.min(5, available));
+        if (clamped !== qty) changed = true;
+        if (clamped > 0) next[productId] = clamped;
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
   const refreshProducts = useCallback(async () => {
     try {
       const productsData = await fetchActiveProducts();
-      setProducts(productsData);
+      syncProductsAndClampCart(productsData);
     } catch {
       // Ignore transient fetch errors
     }
-  }, []);
+  }, [syncProductsAndClampCart]);
 
   const refreshCart = useCallback(async (uid: string) => {
     try {
@@ -193,10 +211,15 @@ export default function App() {
     };
   }, [checkAndInitSession]);
 
-  // Customer Supabase Realtime subscriptions
+  // Customer live updates: Supabase Realtime + resilient foreground polling fallback
   useEffect(() => {
     const client = getSupabase();
     if (!client || !customerUserId || route !== 'customer') return;
+
+    const syncNow = () => {
+      void refreshProducts();
+      void refreshCustomerOrdersAndStatus(customerUserId);
+    };
 
     const channel = client
       .channel(`nightbite-customer-${customerUserId}`)
@@ -216,8 +239,7 @@ export default function App() {
           filter: `user_id=eq.${customerUserId}`,
         },
         () => {
-          void refreshCustomerOrdersAndStatus(customerUserId);
-          void refreshProducts();
+          syncNow();
         },
       )
       .on(
@@ -246,7 +268,25 @@ export default function App() {
       )
       .subscribe();
 
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        syncNow();
+      }
+    }, 4000);
+
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        syncNow();
+      }
+    };
+
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
+
     return () => {
+      window.clearInterval(pollInterval);
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
       void client.removeChannel(channel);
     };
   }, [
