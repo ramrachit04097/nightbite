@@ -69,11 +69,21 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = () => {
-      setRoute(getRouteFromPath(window.location.pathname));
+      const nextRoute = getRouteFromPath(window.location.pathname);
+      if (nextRoute === 'customer' && isAdminSession) {
+        setIsAdminSession(false);
+        void signOut().catch(() => {});
+      }
+      if (nextRoute === 'admin-dashboard' && !isAdminSession) {
+        window.history.replaceState({}, '', '/admin/login');
+        setRoute('admin-login');
+        return;
+      }
+      setRoute(nextRoute);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [isAdminSession]);
 
   const loadCustomerData = useCallback(async (uid: string) => {
     setLoadingProducts(true);
@@ -163,9 +173,12 @@ export default function App() {
       const sessionUser = data.session?.user;
       if (sessionUser) {
         const isAdmin = await checkIsAdmin();
-        setIsAdminSession(isAdmin);
-
-        if (!isAdmin) {
+        if (isAdmin) {
+          // Never auto-restore an admin session across page loads or direct /admin URL visits
+          await client.auth.signOut();
+          setIsAdminSession(false);
+        } else {
+          setIsAdminSession(false);
           await ensureCustomerProfile();
           setCustomerUserId(sessionUser.id);
           await loadCustomerData(sessionUser.id);
@@ -396,6 +409,16 @@ export default function App() {
     }
   }, [customerUserId, refreshCustomerOrdersAndStatus, refreshProducts]);
 
+  // Normalize unauthenticated /admin visits to /admin/login
+  useEffect(() => {
+    if (!booting && route === 'admin-dashboard' && !isAdminSession) {
+      if (window.location.pathname !== '/admin/login') {
+        window.history.replaceState({}, '', '/admin/login');
+      }
+      setRoute('admin-login');
+    }
+  }, [booting, route, isAdminSession]);
+
   if (booting) {
     return (
       <div className="min-h-screen bg-white flex items-center justify-center">
@@ -403,8 +426,6 @@ export default function App() {
       </div>
     );
   }
-
-
 
   // Admin routes
   if (route === 'admin-login' || (route === 'admin-dashboard' && !isAdminSession)) {
@@ -421,7 +442,7 @@ export default function App() {
     return (
       <AdminDashboard
         onSignOut={handleAdminSignOut}
-        onGoToStore={() => navigate('customer')}
+        onGoToStore={() => void handleAdminSignOut()}
       />
     );
   }

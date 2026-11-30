@@ -335,6 +335,75 @@ export async function cancelOrderAdmin(orderId: string): Promise<Order> {
   return data as Order;
 }
 
+export async function deleteOrdersAdmin(orderIds: string[]): Promise<number> {
+  if (orderIds.length === 0) return 0;
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_delete_orders', {
+    p_order_ids: orderIds,
+  });
+  if (error) {
+    if (error.message.includes('admin_delete_orders')) {
+      throw new Error(
+        'Database update required: run supabase/migrations/002_order_delete_and_revenue_reset.sql in your Supabase SQL Editor.',
+      );
+    }
+    throw new Error(error.message);
+  }
+  return Number(data ?? 0);
+}
+
+const REVENUE_RESET_STORAGE_KEY = 'nightbite_revenue_reset_at';
+
+export async function fetchRevenueResetAtAdmin(): Promise<string | null> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_get_revenue_reset_at');
+  if (error) {
+    if (error.message.includes('admin_get_revenue_reset_at') || error.message.includes('app_settings')) {
+      try {
+        return window.localStorage.getItem(REVENUE_RESET_STORAGE_KEY);
+      } catch {
+        return null;
+      }
+    }
+    throw new Error(error.message);
+  }
+  const resetAt = (data as string | null) ?? null;
+  try {
+    if (resetAt) {
+      window.localStorage.setItem(REVENUE_RESET_STORAGE_KEY, resetAt);
+    } else {
+      window.localStorage.removeItem(REVENUE_RESET_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return resetAt;
+}
+
+export async function resetRevenueAdmin(): Promise<string> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_reset_revenue');
+  if (error) {
+    if (error.message.includes('admin_reset_revenue') || error.message.includes('app_settings')) {
+      const nowIso = new Date().toISOString();
+      try {
+        window.localStorage.setItem(REVENUE_RESET_STORAGE_KEY, nowIso);
+      } catch {
+        // Ignore storage errors
+      }
+      return nowIso;
+    }
+    throw new Error(error.message);
+  }
+  const resetAt = (data as string) || new Date().toISOString();
+  try {
+    window.localStorage.setItem(REVENUE_RESET_STORAGE_KEY, resetAt);
+  } catch {
+    // Ignore storage errors
+  }
+  return resetAt;
+}
+
 // ============================================================================
 // CUSTOMERS (ADMIN)
 // ============================================================================

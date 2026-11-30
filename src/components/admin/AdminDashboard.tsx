@@ -15,12 +15,15 @@ import {
   cancelOrderAdmin,
   confirmCollectionAdmin,
   createProductAdmin,
+  deleteOrdersAdmin,
   expireOverdueOrders,
   fetchAllOrdersAdmin,
   fetchAllProductsAdmin,
   fetchCustomersAdmin,
+  fetchRevenueResetAtAdmin,
   getServerStatus,
   rejectOrderAdmin,
+  resetRevenueAdmin,
   toggleBlockCustomerAdmin,
   updateProductAdmin,
   updateProductStockAdmin,
@@ -50,18 +53,21 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
   const [loading, setLoading] = useState(true);
   const [loadingCustomers, setLoadingCustomers] = useState(false);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
+  const [revenueResetAt, setRevenueResetAt] = useState<string | null>(null);
 
   const loadOrdersAndProducts = useCallback(async () => {
     try {
       await expireOverdueOrders();
-      const [statusData, ordersData, productsData] = await Promise.all([
+      const [statusData, ordersData, productsData, resetAt] = await Promise.all([
         getServerStatus(),
         fetchAllOrdersAdmin(),
         fetchAllProductsAdmin(),
+        fetchRevenueResetAtAdmin(),
       ]);
       setServerOffsetMs(new Date(statusData.server_now).getTime() - Date.now());
       setOrders(ordersData);
       setProducts(productsData);
+      setRevenueResetAt(resetAt);
     } catch {
       // Handled gracefully; admin can manually refresh
     } finally {
@@ -291,6 +297,11 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
                   orders={orders}
                   products={products}
                   serverNowMs={Date.now() + serverOffsetMs}
+                  revenueResetAt={revenueResetAt}
+                  onResetRevenue={async () => {
+                    const nextResetAt = await resetRevenueAdmin();
+                    setRevenueResetAt(nextResetAt);
+                  }}
                   onGoToOrders={(tab) => {
                     if (tab) setOrderTab(tab as AdminOrderTab);
                     setSection('orders');
@@ -320,6 +331,11 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
                   }}
                   onCancelOrder={async (orderId) => {
                     await cancelOrderAdmin(orderId);
+                    await loadOrdersAndProducts();
+                    await loadCustomers();
+                  }}
+                  onDeleteOrders={async (orderIds) => {
+                    await deleteOrdersAdmin(orderIds);
                     await loadOrdersAndProducts();
                     await loadCustomers();
                   }}

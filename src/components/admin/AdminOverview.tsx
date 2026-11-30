@@ -1,10 +1,15 @@
+import { useState } from 'react';
+import { RotateCcw } from 'lucide-react';
 import { OrderStatus, type Order, type Product } from '../../types/database';
 import { formatINR, getAvailableStock, getISTDateString } from '../../utils/format';
+import { ConfirmDialog } from '../ConfirmDialog';
 
 interface AdminOverviewProps {
   orders: Order[];
   products: Product[];
   serverNowMs: number;
+  revenueResetAt: string | null;
+  onResetRevenue: () => Promise<void>;
   onGoToOrders: (tab?: string) => void;
   onGoToInventory: () => void;
 }
@@ -13,18 +18,30 @@ export function AdminOverview({
   orders,
   products,
   serverNowMs,
+  revenueResetAt,
+  onResetRevenue,
   onGoToOrders,
   onGoToInventory,
 }: AdminOverviewProps) {
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
+
   const todayIST = getISTDateString(serverNowMs);
 
-  const todaysOrders = orders.filter((o) => getISTDateString(new Date(o.created_at).getTime()) === todayIST);
+  const todaysOrders = orders.filter(
+    (o) => getISTDateString(new Date(o.created_at).getTime()) === todayIST,
+  );
   const pendingOrders = orders.filter((o) => o.status === OrderStatus.PENDING);
   const acceptedOrders = orders.filter((o) => o.status === OrderStatus.ACCEPTED);
   const completedOrders = orders.filter((o) => o.status === OrderStatus.COMPLETED);
 
-  const todaysRevenue = todaysOrders
-    .filter((o) => o.status === OrderStatus.COMPLETED)
+  const resetThresholdMs = revenueResetAt ? new Date(revenueResetAt).getTime() : null;
+  const totalRevenue = completedOrders
+    .filter((o) => {
+      if (resetThresholdMs === null || Number.isNaN(resetThresholdMs)) return true;
+      const completedTimeMs = new Date(o.collected_at || o.created_at).getTime();
+      return completedTimeMs > resetThresholdMs;
+    })
     .reduce((sum, o) => sum + Number(o.total_amount), 0);
 
   const totalInventory = products.reduce((sum, p) => sum + p.total_stock, 0);
@@ -47,7 +64,6 @@ export function AdminOverview({
     { label: 'Accepted Orders', value: String(acceptedOrders.length) },
     { label: 'Completed Orders', value: String(completedOrders.length) },
     { label: 'Total Products', value: String(products.length) },
-    { label: "Today's Revenue", value: formatINR(todaysRevenue) },
   ];
 
   const stockMetrics = [
@@ -58,12 +74,22 @@ export function AdminOverview({
     { label: 'Out-of-Stock Products', value: String(outOfStockProducts.length), danger: outOfStockProducts.length > 0 },
   ];
 
+  const handleConfirmReset = async () => {
+    setResetting(true);
+    try {
+      await onResetRevenue();
+      setConfirmResetOpen(false);
+    } finally {
+      setResetting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <section aria-labelledby="overview-orders-heading">
         <div className="mb-3 flex items-center justify-between">
           <h2 id="overview-orders-heading" className="font-display text-sm font-semibold text-neutral-900">
-            Operations Summary (IST)
+            Operations Summary
           </h2>
           <button
             type="button"
@@ -90,6 +116,26 @@ export function AdminOverview({
               </p>
             </div>
           ))}
+
+          {/* Cumulative Total Revenue Card with Reset Button */}
+          <div className="rounded-lg border border-neutral-200 bg-white p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs text-neutral-500">Total Revenue</p>
+              <button
+                type="button"
+                onClick={() => setConfirmResetOpen(true)}
+                aria-label="Reset total revenue"
+                title="Reset Total Revenue to ₹0"
+                className="inline-flex items-center gap-1 rounded border border-neutral-200 bg-neutral-50 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:bg-neutral-100 hover:text-neutral-900"
+              >
+                <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                <span>Reset</span>
+              </button>
+            </div>
+            <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-[#0F5132]">
+              {formatINR(totalRevenue)}
+            </p>
+          </div>
         </div>
       </section>
 
@@ -157,6 +203,17 @@ export function AdminOverview({
           </div>
         </section>
       )}
+
+      <ConfirmDialog
+        open={confirmResetOpen}
+        title="Reset Total Revenue?"
+        description="Total Revenue will reset to ₹0 and start counting newly completed orders from now. Existing orders remain untouched."
+        confirmLabel="Reset Revenue"
+        tone="danger"
+        loading={resetting}
+        onConfirm={handleConfirmReset}
+        onCancel={() => setConfirmResetOpen(false)}
+      />
     </div>
   );
 }

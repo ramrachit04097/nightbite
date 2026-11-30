@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, Eye, X } from 'lucide-react';
+import { AlertCircle, Eye, Trash2, X } from 'lucide-react';
 import { OrderStatus, type Order } from '../../types/database';
 import { extractErrorMessage, formatCountdown, formatINR, formatISTDateTime } from '../../utils/format';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -17,6 +17,7 @@ interface AdminOrdersPanelProps {
   onRejectOrder: (orderId: string) => Promise<void>;
   onConfirmCollection: (orderId: string) => Promise<void>;
   onCancelOrder: (orderId: string) => Promise<void>;
+  onDeleteOrders: (orderIds: string[]) => Promise<void>;
 }
 
 const ORDER_TABS: { id: AdminOrderTab; label: string }[] = [
@@ -28,11 +29,19 @@ const ORDER_TABS: { id: AdminOrderTab; label: string }[] = [
   { id: 'EXPIRED', label: 'Expired' },
 ];
 
+const HISTORY_STATUSES = new Set<OrderStatus>([
+  OrderStatus.COMPLETED,
+  OrderStatus.REJECTED,
+  OrderStatus.CANCELLED,
+  OrderStatus.EXPIRED,
+]);
+
 type PendingAction =
   | { type: 'accept'; order: Order }
   | { type: 'reject'; order: Order }
   | { type: 'collect'; order: Order }
-  | { type: 'cancel'; order: Order };
+  | { type: 'cancel'; order: Order }
+  | { type: 'delete'; orderIds: string[]; label: string };
 
 export function AdminOrdersPanel({
   orders,
@@ -43,12 +52,14 @@ export function AdminOrdersPanel({
   onRejectOrder,
   onConfirmCollection,
   onCancelOrder,
+  onDeleteOrders,
 }: AdminOrdersPanelProps) {
   const [nowMs, setNowMs] = useState(() => Date.now() + serverOffsetMs);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [processing, setProcessing] = useState(false);
   const [detailOrder, setDetailOrder] = useState<Order | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     setNowMs(Date.now() + serverOffsetMs);
@@ -58,10 +69,59 @@ export function AdminOrdersPanel({
     return () => window.clearInterval(timer);
   }, [serverOffsetMs]);
 
+  // Keep selectedIds pruned to existing orders
+  useEffect(() => {
+    const existing = new Set(orders.map((o) => o.id));
+    setSelectedIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (existing.has(id)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [orders]);
+
   const filteredOrders = orders.filter((o) => {
     if (activeTab === 'ALL') return true;
     return o.status === activeTab;
   });
+
+  const filteredIds = filteredOrders.map((o) => o.id);
+  const selectedInTabCount = filteredIds.filter((id) => selectedIds.has(id)).length;
+  const allInTabSelected =
+    filteredOrders.length > 0 && selectedInTabCount === filteredOrders.length;
+
+  const historyOrdersInView = filteredOrders.filter((o) => HISTORY_STATUSES.has(o.status));
+  const allHistoryOrders = orders.filter((o) => HISTORY_STATUSES.has(o.status));
+
+  const toggleSelectOrder = (orderId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(orderId)) {
+        next.delete(orderId);
+      } else {
+        next.add(orderId);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAllInTab = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allInTabSelected) {
+        for (const id of filteredIds) next.delete(id);
+      } else {
+        for (const id of filteredIds) next.add(id);
+      }
+      return next;
+    });
+  };
 
   const handleConfirmAction = async () => {
     if (!pendingAction) return;
@@ -76,6 +136,13 @@ export function AdminOrdersPanel({
         await onConfirmCollection(pendingAction.order.id);
       } else if (pendingAction.type === 'cancel') {
         await onCancelOrder(pendingAction.order.id);
+      } else if (pendingAction.type === 'delete') {
+        await onDeleteOrders(pendingAction.orderIds);
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          for (const id of pendingAction.orderIds) next.delete(id);
+          return next;
+        });
       }
       setPendingAction(null);
     } catch (err) {
@@ -88,11 +155,10 @@ export function AdminOrdersPanel({
 
   const dialogConfig = (() => {
     if (!pendingAction) return null;
-    const num = `#${pendingAction.order.order_number}`;
     switch (pendingAction.type) {
       case 'accept':
         return {
-          title: `Accept Order ${num}?`,
+          title: `Accept Order #${pendingAction.order.order_number}?`,
           description:
             'This will reserve the requested inventory atomically and start the 15-minute hostel room collection timer.',
           confirmLabel: 'ACCEPT ORDER',
@@ -100,7 +166,7 @@ export function AdminOrdersPanel({
         };
       case 'reject':
         return {
-          title: `Reject Order ${num}?`,
+          title: `Reject Order #${pendingAction.order.order_number}?`,
           description:
             'The order will be marked REJECTED without reserving stock. The customer will still not be able to place another order tonight.',
           confirmLabel: 'REJECT ORDER',
@@ -108,7 +174,7 @@ export function AdminOrdersPanel({
         };
       case 'collect':
         return {
-          title: `Confirm Collection for ${num}?`,
+          title: `Confirm Collection for #${pendingAction.order.order_number}?`,
           description:
             'Confirm that the student has collected the snacks. Reserved inventory will be permanently deducted and the order marked COMPLETED.',
           confirmLabel: 'CONFIRM COLLECTION',
@@ -116,10 +182,18 @@ export function AdminOrdersPanel({
         };
       case 'cancel':
         return {
-          title: `Cancel Order ${num}?`,
+          title: `Cancel Order #${pendingAction.order.order_number}?`,
           description:
             'Reserved inventory for this accepted order will be released back to available stock.',
           confirmLabel: 'CANCEL ORDER',
+          tone: 'danger' as const,
+        };
+      case 'delete':
+        return {
+          title: `Delete ${pendingAction.label}?`,
+          description:
+            'Selected orders will be permanently removed from the database. Any active reserved stock on accepted orders will be released back to inventory.',
+          confirmLabel: 'DELETE PERMANENTLY',
           tone: 'danger' as const,
         };
     }
@@ -157,6 +231,80 @@ export function AdminOrdersPanel({
         })}
       </div>
 
+      {/* Selection & Order History Deletion Toolbar */}
+      {orders.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-white px-3.5 py-2.5">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-neutral-700 select-none">
+            <input
+              type="checkbox"
+              checked={allInTabSelected}
+              disabled={filteredOrders.length === 0}
+              onChange={toggleSelectAllInTab}
+              className="h-4 w-4 rounded border-neutral-300 accent-[#0F5132]"
+            />
+            <span>
+              {selectedIds.size > 0
+                ? `${selectedIds.size} selected`
+                : `Select all (${filteredOrders.length})`}
+            </span>
+          </label>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedIds.size > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds(new Set())}
+                  className="h-8 rounded-md border border-neutral-200 bg-white px-2.5 text-xs font-medium text-neutral-600 hover:bg-neutral-50"
+                >
+                  Clear selection
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ids = Array.from(selectedIds);
+                    setPendingAction({
+                      type: 'delete',
+                      orderIds: ids,
+                      label: ids.length === 1 ? '1 Selected Order' : `${ids.length} Selected Orders`,
+                    });
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Selected ({selectedIds.size})</span>
+                </button>
+              </>
+            )}
+
+            {(historyOrdersInView.length > 0 || (activeTab === 'ALL' && allHistoryOrders.length > 0)) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const targets =
+                    activeTab === 'ALL' ? allHistoryOrders : historyOrdersInView;
+                  setPendingAction({
+                    type: 'delete',
+                    orderIds: targets.map((o) => o.id),
+                    label:
+                      targets.length === 1
+                        ? '1 Order History Record'
+                        : `All Order History (${targets.length} orders)`,
+                  });
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-red-200 bg-red-50 px-3 text-xs font-medium text-red-700 hover:bg-red-100"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>
+                  Delete Order History (
+                  {activeTab === 'ALL' ? allHistoryOrders.length : historyOrdersInView.length})
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {actionError && (
         <div
           role="alert"
@@ -184,6 +332,7 @@ export function AdminOrdersPanel({
       ) : (
         <div className="space-y-3">
           {filteredOrders.map((order) => {
+            const isSelected = selectedIds.has(order.id);
             const countdown =
               order.status === OrderStatus.ACCEPTED && order.collection_deadline
                 ? formatCountdown(order.collection_deadline, nowMs)
@@ -192,19 +341,30 @@ export function AdminOrdersPanel({
             return (
               <div
                 key={order.id}
-                className="rounded-lg border border-neutral-200 bg-white p-4"
+                className={`rounded-lg border bg-white p-4 transition-colors ${
+                  isSelected ? 'border-[#0F5132] ring-1 ring-[#0F5132]/20' : 'border-neutral-200'
+                }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-100 pb-3">
-                  <div>
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-sm font-bold text-neutral-900">
-                        #{order.order_number}
-                      </span>
-                      <StatusLabel status={order.status} />
+                  <div className="flex items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleSelectOrder(order.id)}
+                      aria-label={`Select order #${order.order_number}`}
+                      className="mt-1 h-4 w-4 rounded border-neutral-300 accent-[#0F5132]"
+                    />
+                    <div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono text-sm font-bold text-neutral-900">
+                          #{order.order_number}
+                        </span>
+                        <StatusLabel status={order.status} />
+                      </div>
+                      <p className="mt-1 font-mono text-[11px] text-neutral-500">
+                        Customer: {order.user_id}
+                      </p>
                     </div>
-                    <p className="mt-1 font-mono text-[11px] text-neutral-500">
-                      Customer: {order.user_id}
-                    </p>
                   </div>
 
                   <div className="text-right">
@@ -227,7 +387,7 @@ export function AdminOrdersPanel({
                       <span>
                         {item.product_name_snapshot}{' '}
                         <span className="text-neutral-400">({item.pack_size_snapshot})</span> ×{' '}
-                        <span className="font-mono font-semibold tabular-nums">
+                        <span className="font-display font-semibold tabular-nums">
                           {item.quantity}
                         </span>
                       </span>
@@ -306,6 +466,22 @@ export function AdminOrdersPanel({
                         <span>View Details</span>
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingAction({
+                          type: 'delete',
+                          orderIds: [order.id],
+                          label: `Order #${order.order_number}`,
+                        })
+                      }
+                      aria-label={`Delete order #${order.order_number}`}
+                      title="Delete order"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               </div>
@@ -406,7 +582,9 @@ export function AdminOrdersPanel({
                     </p>
                     <p className="text-xs text-neutral-500">
                       {item.pack_size_snapshot} · {formatINR(item.unit_price_snapshot)} ×{' '}
-                      {item.quantity}
+                      <span className="font-display font-semibold tabular-nums">
+                        {item.quantity}
+                      </span>
                     </p>
                   </div>
                   <span className="font-mono text-xs font-semibold tabular-nums text-neutral-900">
