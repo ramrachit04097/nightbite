@@ -10,7 +10,10 @@ interface AdminOverviewProps {
   serverNowMs: number;
   revenueResetAt: string | null;
   lifetimeRevenue: number | null;
+  investmentResetAt: string | null;
+  lifetimeInvestment: number | null;
   onResetRevenue: () => Promise<void>;
+  onResetInvestment: () => Promise<void>;
   onGoToOrders: (tab?: string) => void;
   onGoToInventory: () => void;
 }
@@ -21,12 +24,17 @@ export function AdminOverview({
   serverNowMs,
   revenueResetAt,
   lifetimeRevenue,
+  investmentResetAt,
+  lifetimeInvestment,
   onResetRevenue,
+  onResetInvestment,
   onGoToOrders,
   onGoToInventory,
 }: AdminOverviewProps) {
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [confirmInvestmentResetOpen, setConfirmInvestmentResetOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [resettingInvestment, setResettingInvestment] = useState(false);
 
   const todayIST = getISTDateString(serverNowMs);
 
@@ -49,6 +57,35 @@ export function AdminOverview({
       return completedTimeMs > resetThresholdMs;
     })
     .reduce((sum, o) => sum + Number(o.total_amount), 0);
+
+  // Investment Calculations (based on canteen original price snapshots in completed order items)
+  const calculateOrderInvestment = (order: Order) => {
+    return (order.order_items ?? []).reduce((itemSum, item) => {
+      const unitOrig =
+        item.unit_original_price_snapshot !== undefined && item.unit_original_price_snapshot !== null
+          ? Number(item.unit_original_price_snapshot)
+          : Number(item.unit_price_snapshot); // Fallback if snapshot missing
+      return itemSum + unitOrig * item.quantity;
+    }, 0);
+  };
+
+  const allTimeCompletedInvestmentSum = completedOrders.reduce(
+    (sum, o) => sum + calculateOrderInvestment(o),
+    0,
+  );
+  const totalInvestment =
+    lifetimeInvestment !== null
+      ? Math.max(lifetimeInvestment, allTimeCompletedInvestmentSum)
+      : allTimeCompletedInvestmentSum;
+
+  const investmentResetThresholdMs = investmentResetAt ? new Date(investmentResetAt).getTime() : null;
+  const investment = completedOrders
+    .filter((o) => {
+      if (investmentResetThresholdMs === null || Number.isNaN(investmentResetThresholdMs)) return true;
+      const completedTimeMs = new Date(o.collected_at || o.created_at).getTime();
+      return completedTimeMs > investmentResetThresholdMs;
+    })
+    .reduce((sum, o) => sum + calculateOrderInvestment(o), 0);
 
   const totalInventory = products.reduce((sum, p) => sum + p.total_stock, 0);
   const reservedStock = products.reduce((sum, p) => sum + p.reserved_stock, 0);
@@ -90,6 +127,16 @@ export function AdminOverview({
     }
   };
 
+  const handleConfirmInvestmentReset = async () => {
+    setResettingInvestment(true);
+    try {
+      await onResetInvestment();
+      setConfirmInvestmentResetOpen(false);
+    } finally {
+      setResettingInvestment(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <section aria-labelledby="overview-orders-heading">
@@ -106,8 +153,8 @@ export function AdminOverview({
           </button>
         </div>
 
-        {/* Revenue & Total Revenue Cards */}
-        <div className="mb-3 grid grid-cols-2 gap-3">
+        {/* Revenue, Total Revenue, Investment, Total Investment Cards */}
+        <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {/* Resettable Revenue Card */}
           <div className="rounded-lg border border-neutral-200 bg-white p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -136,6 +183,37 @@ export function AdminOverview({
             </div>
             <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-[#0F5132]">
               {formatINR(totalRevenue)}
+            </p>
+          </div>
+
+          {/* Resettable Investment Card (Canteen Price) */}
+          <div className="rounded-lg border border-neutral-200 bg-white p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-neutral-500">Investment</p>
+              <button
+                type="button"
+                onClick={() => setConfirmInvestmentResetOpen(true)}
+                aria-label="Reset investment"
+                title="Reset Investment to ₹0"
+                className="inline-flex items-center gap-1 rounded border border-neutral-200 bg-neutral-50 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600 transition-colors hover:border-neutral-300 hover:bg-neutral-100 hover:text-neutral-900"
+              >
+                <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                <span>Reset</span>
+              </button>
+            </div>
+            <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-neutral-900">
+              {formatINR(investment)}
+            </p>
+          </div>
+
+          {/* All-Time Total Investment Card (never resets) */}
+          <div className="rounded-lg border border-neutral-200 bg-white p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-neutral-500">Total Investment</p>
+              <span className="text-[10px] font-medium text-neutral-400">All-time</span>
+            </div>
+            <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-neutral-900">
+              {formatINR(totalInvestment)}
             </p>
           </div>
         </div>
@@ -233,6 +311,17 @@ export function AdminOverview({
         loading={resetting}
         onConfirm={handleConfirmReset}
         onCancel={() => setConfirmResetOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmInvestmentResetOpen}
+        title="Reset Investment?"
+        description="Investment will reset to ₹0 and start counting newly completed orders from now. Total Investment will continue counting all-time investment without resetting."
+        confirmLabel="Reset Investment"
+        tone="danger"
+        loading={resettingInvestment}
+        onConfirm={handleConfirmInvestmentReset}
+        onCancel={() => setConfirmInvestmentResetOpen(false)}
       />
     </div>
   );

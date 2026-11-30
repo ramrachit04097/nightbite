@@ -64,6 +64,7 @@ export interface OrderItem {
   product_image_snapshot: string | null;
   pack_size_snapshot: string;
   unit_price_snapshot: number;
+  unit_original_price_snapshot?: number;
   quantity: number;
   subtotal: number;
 }

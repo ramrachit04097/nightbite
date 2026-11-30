@@ -31,8 +31,11 @@ import {
   fetchCustomersAdmin,
   fetchRevenueResetAtAdmin,
   fetchStoreStatus,
+  fetchTotalInvestmentAdmin,
   fetchTotalRevenueAdmin,
+  fetchInvestmentResetAtAdmin,
   getServerStatus,
+  resetInvestmentAdmin,
   resetRevenueAdmin,
   setPickupLocationAdmin,
   setStoreStatusAdmin,
@@ -96,6 +99,8 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [revenueResetAt, setRevenueResetAt] = useState<string | null>(null);
   const [lifetimeRevenue, setLifetimeRevenue] = useState<number | null>(null);
+  const [investmentResetAt, setInvestmentResetAt] = useState<string | null>(null);
+  const [lifetimeInvestment, setLifetimeInvestment] = useState<number | null>(null);
 
   const [storeStatus, setStoreStatus] = useState<StoreStatus>({
     store_id: adminStore,
@@ -126,13 +131,15 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
   const loadOrdersAndProducts = useCallback(async () => {
     try {
       await expireOverdueOrders();
-      const [statusData, ordersData, productsData, resetAt, totalRev, currentStoreStatus] =
+      const [statusData, ordersData, productsData, resetAt, totalRev, invResetAt, totalInv, currentStoreStatus] =
         await Promise.all([
           getServerStatus(adminStore),
           fetchAllOrdersAdmin(adminStore),
           fetchAllProductsAdmin(adminStore),
           fetchRevenueResetAtAdmin(adminStore),
           fetchTotalRevenueAdmin(),
+          fetchInvestmentResetAtAdmin(adminStore),
+          fetchTotalInvestmentAdmin(),
           fetchStoreStatus(adminStore),
         ]);
       setServerOffsetMs(new Date(statusData.server_now).getTime() - Date.now());
@@ -156,6 +163,8 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
       setProducts(productsData);
       setRevenueResetAt(resetAt);
       setLifetimeRevenue(totalRev);
+      setInvestmentResetAt(invResetAt);
+      setLifetimeInvestment(totalInv);
       setStoreStatus(currentStoreStatus);
     } catch {
       // Handled gracefully; admin can manually refresh
@@ -694,9 +703,15 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                   serverNowMs={Date.now() + serverOffsetMs}
                   revenueResetAt={revenueResetAt}
                   lifetimeRevenue={lifetimeRevenue}
+                  investmentResetAt={investmentResetAt}
+                  lifetimeInvestment={lifetimeInvestment}
                   onResetRevenue={async () => {
                     const nextResetAt = await resetRevenueAdmin(adminStore);
                     setRevenueResetAt(nextResetAt);
+                  }}
+                  onResetInvestment={async () => {
+                    const nextResetAt = await resetInvestmentAdmin(adminStore);
+                    setInvestmentResetAt(nextResetAt);
                   }}
                   onGoToOrders={(tab) => {
                     if (tab) setOrderTab(tab as AdminOrderTab);

@@ -864,6 +864,76 @@ export async function fetchTotalRevenueAdmin(): Promise<number | null> {
   return data !== null && data !== undefined ? Number(data) : null;
 }
 
+function getInvestmentResetStorageKey(storeId: StoreId): string {
+  return storeId === 'ganga_b'
+    ? 'nightbite_investment_reset_at'
+    : `nightbite_investment_reset_at_${storeId}`;
+}
+
+export async function fetchInvestmentResetAtAdmin(storeId: StoreId = 'ganga_b'): Promise<string | null> {
+  const client = requireSupabase();
+  const storageKey = getInvestmentResetStorageKey(storeId);
+  const { data, error } = await client.rpc('admin_get_investment_reset_at');
+  if (error) {
+    if (error.message.includes('admin_get_investment_reset_at') || error.message.includes('app_settings')) {
+      try {
+        return window.localStorage.getItem(storageKey);
+      } catch {
+        return null;
+      }
+    }
+    throw new Error(error.message);
+  }
+  const resetAt = (data as string | null) ?? null;
+  try {
+    if (resetAt) {
+      window.localStorage.setItem(storageKey, resetAt);
+    } else {
+      window.localStorage.removeItem(storageKey);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return resetAt;
+}
+
+export async function resetInvestmentAdmin(storeId: StoreId = 'ganga_b'): Promise<string> {
+  const client = requireSupabase();
+  const storageKey = getInvestmentResetStorageKey(storeId);
+  const { data, error } = await client.rpc('admin_reset_investment');
+  if (error) {
+    if (error.message.includes('admin_reset_investment') || error.message.includes('app_settings')) {
+      const nowIso = new Date().toISOString();
+      try {
+        window.localStorage.setItem(storageKey, nowIso);
+      } catch {
+        // Ignore storage errors
+      }
+      return nowIso;
+    }
+    throw new Error(error.message);
+  }
+  const resetAt = (data as string) || new Date().toISOString();
+  try {
+    window.localStorage.setItem(storageKey, resetAt);
+  } catch {
+    // Ignore storage errors
+  }
+  return resetAt;
+}
+
+export async function fetchTotalInvestmentAdmin(): Promise<number | null> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_get_total_investment');
+  if (error) {
+    if (error.message.includes('admin_get_total_investment') || error.message.includes('app_settings')) {
+      return null;
+    }
+    throw new Error(error.message);
+  }
+  return data !== null && data !== undefined ? Number(data) : null;
+}
+
 // ============================================================================
 // CUSTOMERS (ADMIN)
 // ============================================================================
