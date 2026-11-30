@@ -110,10 +110,16 @@ function parseStoreStatusPayload(
   updatedAt?: string,
 ): StoreStatus {
   const loc = typeof raw?.pickup_location === 'string' ? raw.pickup_location.trim() : '';
+  const rawReopenAt =
+    typeof raw?.reopen_at === 'string' && raw.reopen_at.trim() ? raw.reopen_at.trim() : null;
+  const validReopenAt =
+    rawReopenAt && !Number.isNaN(new Date(rawReopenAt).getTime()) ? rawReopenAt : null;
+
   return {
     is_open: typeof raw?.is_open === 'boolean' ? raw.is_open : true,
     closed_message: typeof raw?.closed_message === 'string' ? raw.closed_message : '',
     pickup_location: loc || DEFAULT_PICKUP_LOCATION,
+    reopen_at: validReopenAt,
     updated_at: updatedAt,
   };
 }
@@ -140,6 +146,7 @@ export async function fetchStoreStatus(): Promise<StoreStatus> {
         is_open: true,
         closed_message: '',
         pickup_location: DEFAULT_PICKUP_LOCATION,
+        reopen_at: null,
       };
     }
     throw new Error(error.message);
@@ -150,12 +157,14 @@ export async function fetchStoreStatus(): Promise<StoreStatus> {
 export async function setStoreStatusAdmin(
   isOpen: boolean,
   closedMessage = '',
+  reopenAt: string | null = null,
 ): Promise<StoreStatus> {
   const client = requireSupabase();
   const current = await fetchStoreStatus().catch(() => ({
     is_open: true,
     closed_message: '',
     pickup_location: DEFAULT_PICKUP_LOCATION,
+    reopen_at: null,
   }));
 
   const nowIso = new Date().toISOString();
@@ -163,6 +172,7 @@ export async function setStoreStatusAdmin(
     is_open: isOpen,
     closed_message: isOpen ? '' : closedMessage.trim(),
     pickup_location: current.pickup_location || DEFAULT_PICKUP_LOCATION,
+    reopen_at: isOpen ? null : reopenAt,
   };
 
   const { data, error } = await client
@@ -204,6 +214,7 @@ export async function setPickupLocationAdmin(pickupLocation: string): Promise<St
     is_open: true,
     closed_message: '',
     pickup_location: DEFAULT_PICKUP_LOCATION,
+    reopen_at: null,
   }));
 
   const nowIso = new Date().toISOString();
@@ -211,6 +222,7 @@ export async function setPickupLocationAdmin(pickupLocation: string): Promise<St
     is_open: current.is_open,
     closed_message: current.closed_message,
     pickup_location: trimmed,
+    reopen_at: current.is_open ? null : current.reopen_at,
   };
 
   const { data, error } = await client

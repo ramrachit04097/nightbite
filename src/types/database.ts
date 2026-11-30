@@ -72,6 +72,7 @@ export interface StoreStatus {
   is_open: boolean;
   closed_message: string;
   pickup_location: string;
+  reopen_at: string | null;
   updated_at?: string;
 }
 

@@ -28,6 +28,7 @@ import {
   extractErrorMessage,
   getAvailableStock,
   getISTDateString,
+  isStoreCurrentlyOpen,
   MIN_CART_ITEMS,
 } from './utils/format';
 import {
@@ -79,7 +80,9 @@ export default function App() {
     is_open: true,
     closed_message: '',
     pickup_location: DEFAULT_PICKUP_LOCATION,
+    reopen_at: null,
   });
+  const [storeClockMs, setStoreClockMs] = useState(() => Date.now());
   const prevOrderStatusMapRef = useRef<Map<string, OrderStatus> | null>(null);
 
   const navigate = useCallback((nextRoute: AppRoute) => {
@@ -257,6 +260,7 @@ export default function App() {
           is_open: true,
           closed_message: '',
           pickup_location: DEFAULT_PICKUP_LOCATION,
+          reopen_at: null,
         })),
       ]);
       setStoreStatus(initialStoreStatus);
@@ -369,6 +373,25 @@ export default function App() {
       void client.removeChannel(storeChannel);
     };
   }, [supabaseReady, route]);
+
+  // Live 1-second tick when store is closed with a scheduled reopen timer
+  useEffect(() => {
+    if (storeStatus.is_open || !storeStatus.reopen_at) return;
+    setStoreClockMs(Date.now());
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setStoreClockMs(now);
+      if (storeStatus.reopen_at && new Date(storeStatus.reopen_at).getTime() <= now) {
+        void fetchStoreStatus()
+          .then((nextStatus) => setStoreStatus(nextStatus))
+          .catch(() => {});
+        if (customerUserId) {
+          void refreshProducts();
+        }
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [storeStatus.is_open, storeStatus.reopen_at, customerUserId, refreshProducts]);
 
   // Customer live updates: Supabase Realtime + resilient foreground polling fallback
   useEffect(() => {
@@ -640,13 +663,15 @@ export default function App() {
     (o) => o.status === OrderStatus.PENDING || o.status === OrderStatus.ACCEPTED,
   );
 
-  // When store is closed, show live closed screen with admin message (still allow viewing Orders tab)
-  if (!storeStatus.is_open && activeTab !== 'orders') {
+  // When store is closed, show live closed screen with timer & admin message (still allow viewing Orders tab)
+  const storeIsOpenNow = isStoreCurrentlyOpen(storeStatus, storeClockMs);
+  if (!storeIsOpenNow && activeTab !== 'orders') {
     return (
       <>
         <StoreClosedView
           customerUserId={customerUserId}
           closedMessage={storeStatus.closed_message}
+          reopenAt={storeStatus.reopen_at}
           hasActiveOrder={hasActiveOrder}
           onViewOrders={() => setActiveTab('orders')}
         />
@@ -656,6 +681,7 @@ export default function App() {
           hasActiveOrder={hasActiveOrder}
           onSelectTab={setActiveTab}
         />
+        <OfflineIndicator />
       </>
     );
   }

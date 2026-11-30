@@ -1,9 +1,12 @@
-import { Moon, ReceiptText, User } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Clock, Moon, ReceiptText, User } from 'lucide-react';
+import { formatReopenCountdown, formatReopenTime } from '../../utils/format';
 import { NightBiteLogo } from '../NightBiteLogo';
 
 interface StoreClosedViewProps {
   customerUserId: string;
   closedMessage: string;
+  reopenAt: string | null;
   hasActiveOrder: boolean;
   onViewOrders: () => void;
 }
@@ -11,11 +14,25 @@ interface StoreClosedViewProps {
 export function StoreClosedView({
   customerUserId,
   closedMessage,
+  reopenAt,
   hasActiveOrder,
   onViewOrders,
 }: StoreClosedViewProps) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!reopenAt) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [reopenAt]);
+
   const shortId = customerUserId ? customerUserId.slice(0, 8) : 'guest';
   const trimmedMessage = closedMessage.trim();
+  const countdown = reopenAt ? formatReopenCountdown(reopenAt, nowMs) : null;
+  const scheduledTime = reopenAt ? formatReopenTime(reopenAt, nowMs) : null;
 
   return (
     <div className="min-h-screen bg-white pb-24">
@@ -46,8 +63,28 @@ export function StoreClosedView({
             Ordering is currently paused by the NightBite team.
           </p>
 
+          {scheduledTime && countdown && !countdown.isDone && (
+            <div className="mt-5 rounded-lg border border-emerald-200 bg-white p-4 text-left">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-medium text-neutral-600">
+                  <Clock className="w-3.5 h-3.5 text-[#0F5132]" aria-hidden="true" />
+                  <span>Scheduled Opening Time</span>
+                </span>
+                <span className="font-display text-sm font-bold text-neutral-900">
+                  {scheduledTime.dateTimeLabel}
+                </span>
+              </div>
+              <div className="mt-3 flex items-baseline justify-between border-t border-neutral-100 pt-2.5">
+                <span className="text-xs font-medium text-neutral-500">Opens in</span>
+                <span className="font-display text-2xl font-bold tabular-nums text-[#0F5132]">
+                  {countdown.label}
+                </span>
+              </div>
+            </div>
+          )}
+
           {trimmedMessage ? (
-            <div className="mt-5 rounded-lg border border-neutral-200 bg-white p-4 text-left">
+            <div className="mt-4 rounded-lg border border-neutral-200 bg-white p-4 text-left">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
                 Message from NightBite
               </p>
@@ -55,11 +92,11 @@ export function StoreClosedView({
                 {trimmedMessage}
               </p>
             </div>
-          ) : (
+          ) : !countdown ? (
             <p className="mt-3 text-sm text-neutral-600">
               Please check back later when the store reopens.
             </p>
-          )}
+          ) : null}
 
           {hasActiveOrder && (
             <button

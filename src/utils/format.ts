@@ -66,6 +66,95 @@ export function formatCountdown(deadlineIso: string, serverNowMs: number): {
   };
 }
 
+export function isStoreCurrentlyOpen(
+  status: { is_open: boolean; reopen_at?: string | null },
+  nowMs = Date.now(),
+): boolean {
+  if (status.is_open) return true;
+  if (!status.reopen_at) return false;
+  const reopenMs = new Date(status.reopen_at).getTime();
+  if (Number.isNaN(reopenMs)) return false;
+  return reopenMs <= nowMs;
+}
+
+export function formatReopenCountdown(
+  reopenAtIso: string,
+  nowMs = Date.now(),
+): {
+  remainingMs: number;
+  label: string;
+  isDone: boolean;
+} {
+  const reopenMs = new Date(reopenAtIso).getTime();
+  if (Number.isNaN(reopenMs)) {
+    return { remainingMs: 0, label: '0m 00s', isDone: true };
+  }
+  const remainingMs = Math.max(0, reopenMs - nowMs);
+  if (remainingMs <= 0) {
+    return { remainingMs: 0, label: '0m 00s', isDone: true };
+  }
+
+  const totalSeconds = Math.ceil(remainingMs / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+
+  let label: string;
+  if (days > 0) {
+    label = `${days}d ${hours}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+  } else if (hours > 0) {
+    label = `${hours}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+  } else {
+    label = `${mins}m ${String(secs).padStart(2, '0')}s`;
+  }
+
+  return {
+    remainingMs,
+    label,
+    isDone: false,
+  };
+}
+
+export function formatReopenTime(
+  reopenAtIso: string,
+  nowMs = Date.now(),
+): {
+  timeOnly: string;
+  dateTimeLabel: string;
+} | null {
+  const target = new Date(reopenAtIso);
+  if (Number.isNaN(target.getTime())) return null;
+
+  const timeOnly = new Intl.DateTimeFormat('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  }).format(target);
+
+  const now = new Date(nowMs);
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+
+  const isSameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate();
+
+  if (isSameDay(target, now)) {
+    return { timeOnly, dateTimeLabel: `Today, ${timeOnly}` };
+  }
+  if (isSameDay(target, tomorrow)) {
+    return { timeOnly, dateTimeLabel: `Tomorrow, ${timeOnly}` };
+  }
+
+  const datePart = new Intl.DateTimeFormat('en-IN', {
+    day: '2-digit',
+    month: 'short',
+  }).format(target);
+  return { timeOnly, dateTimeLabel: `${datePart}, ${timeOnly}` };
+}
+
 export const MIN_CART_ITEMS = 2;
 
 export function getAvailableStock(totalStock: number, reservedStock: number): number {

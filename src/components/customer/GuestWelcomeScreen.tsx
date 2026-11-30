@@ -1,5 +1,11 @@
-import { AlertCircle, Loader2, Moon } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertCircle, Clock, Loader2, Moon } from 'lucide-react';
 import type { StoreStatus } from '../../types/database';
+import {
+  formatReopenCountdown,
+  formatReopenTime,
+  isStoreCurrentlyOpen,
+} from '../../utils/format';
 import { NightBiteLogo } from '../NightBiteLogo';
 import { PWAInstallButton } from '../PWAInstallButton';
 
@@ -20,8 +26,23 @@ export function GuestWelcomeScreen({
   onContinueAsGuest,
   onOpenAdminLogin,
 }: GuestWelcomeScreenProps) {
-  const isClosed = !storeStatus.is_open;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (storeStatus.is_open || !storeStatus.reopen_at) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [storeStatus.is_open, storeStatus.reopen_at]);
+
+  const isClosed = !isStoreCurrentlyOpen(storeStatus, nowMs);
   const closedMessage = storeStatus.closed_message.trim();
+  const countdown =
+    isClosed && storeStatus.reopen_at ? formatReopenCountdown(storeStatus.reopen_at, nowMs) : null;
+  const scheduledTime =
+    isClosed && storeStatus.reopen_at ? formatReopenTime(storeStatus.reopen_at, nowMs) : null;
 
   return (
     <div className="min-h-screen bg-white flex flex-col justify-between px-5 py-8">
@@ -43,15 +64,36 @@ export function GuestWelcomeScreen({
                 <Moon className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <p className="font-display text-sm font-bold">Store is Closed</p>
               </div>
+
+              {scheduledTime && countdown && !countdown.isDone && (
+                <div className="mt-3 rounded-md border border-red-200/80 bg-white p-3">
+                  <div className="flex items-center justify-between gap-2 text-xs text-neutral-700">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-neutral-600">
+                      <Clock className="w-3.5 h-3.5 text-[#0F5132]" aria-hidden="true" />
+                      <span>Opens at</span>
+                    </span>
+                    <span className="font-display font-bold text-neutral-900">
+                      {scheduledTime.dateTimeLabel}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-baseline justify-between border-t border-neutral-100 pt-2">
+                    <span className="text-[11px] font-medium text-neutral-500">Opens in</span>
+                    <span className="font-display text-lg font-bold tabular-nums text-[#0F5132]">
+                      {countdown.label}
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {closedMessage ? (
-                <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-neutral-800">
+                <p className="mt-2.5 whitespace-pre-line text-xs leading-relaxed text-neutral-800">
                   {closedMessage}
                 </p>
-              ) : (
+              ) : !countdown ? (
                 <p className="mt-1.5 text-xs leading-relaxed text-red-700">
                   Ordering is currently paused. Please check back soon.
                 </p>
-              )}
+              ) : null}
             </div>
           )}
 

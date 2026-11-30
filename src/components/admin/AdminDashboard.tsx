@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Boxes,
+  CalendarClock,
   ClipboardList,
+  Clock,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -47,7 +49,12 @@ import {
   type Product,
   type StoreStatus,
 } from '../../types/database';
-import { extractErrorMessage } from '../../utils/format';
+import {
+  extractErrorMessage,
+  formatReopenCountdown,
+  formatReopenTime,
+  isStoreCurrentlyOpen,
+} from '../../utils/format';
 import {
   isSoundMuted,
   playNewOrderAdminPing,
@@ -68,6 +75,13 @@ interface AdminDashboardProps {
   onGoToStore: () => void;
 }
 
+type ReopenMode = 'none' | 'duration' | 'schedule';
+
+function toLocalDateTimeInputValue(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) {
   const [section, setSection] = useState<AdminSection>('overview');
   const [orderTab, setOrderTab] = useState<AdminOrderTab>('ALL');
@@ -83,17 +97,26 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
     is_open: true,
     closed_message: '',
     pickup_location: DEFAULT_PICKUP_LOCATION,
+    reopen_at: null,
   });
+  const [storeClockMs, setStoreClockMs] = useState(() => Date.now());
   const [storeToggleBusy, setStoreToggleBusy] = useState(false);
   const [storeStatusError, setStoreStatusError] = useState<string | null>(null);
   const [closeModalOpen, setCloseModalOpen] = useState(false);
   const [closeMessageDraft, setCloseMessageDraft] = useState('');
+  const [reopenMode, setReopenMode] = useState<ReopenMode>('none');
+  const [timerHours, setTimerHours] = useState('0');
+  const [timerMinutes, setTimerMinutes] = useState('30');
+  const [scheduledDateTime, setScheduledDateTime] = useState(() =>
+    toLocalDateTimeInputValue(new Date(Date.now() + 60 * 60 * 1000)),
+  );
   const [pickupModalOpen, setPickupModalOpen] = useState(false);
   const [pickupDraft, setPickupDraft] = useState(DEFAULT_PICKUP_LOCATION);
   const [pickupSaving, setPickupSaving] = useState(false);
   const [pickupError, setPickupError] = useState<string | null>(null);
   const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted());
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
+  const autoReopenTriggeredForRef = useRef<string | null>(null);
 
   const loadOrdersAndProducts = useCallback(async () => {
     try {
@@ -220,11 +243,37 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
     };
   }, [loadOrdersAndProducts, loadCustomers]);
 
+  // Live 1-second timer tick + auto-reopen persistence when scheduled time arrives
+  useEffect(() => {
+    if (storeStatus.is_open || !storeStatus.reopen_at) return;
+    setStoreClockMs(Date.now());
+
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setStoreClockMs(now);
+
+      if (
+        storeStatus.reopen_at &&
+        new Date(storeStatus.reopen_at).getTime() <= now &&
+        autoReopenTriggeredForRef.current !== storeStatus.reopen_at
+      ) {
+        autoReopenTriggeredForRef.current = storeStatus.reopen_at;
+        void setStoreStatusAdmin(true, '', null)
+          .then((updated) => setStoreStatus(updated))
+          .catch(() => {
+            autoReopenTriggeredForRef.current = null;
+          });
+      }
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [storeStatus.is_open, storeStatus.reopen_at]);
+
   const handleOpenStore = async () => {
     setStoreStatusError(null);
     setStoreToggleBusy(true);
     try {
-      const updated = await setStoreStatusAdmin(true, '');
+      const updated = await setStoreStatusAdmin(true, '', null);
       setStoreStatus(updated);
     } catch (err) {
       setStoreStatusError(extractErrorMessage(err, 'Failed to open store.'));
@@ -233,17 +282,72 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
     }
   };
 
-  const openCloseStoreModal = () => {
+  const openCloseStoreModal = (preferredMode?: ReopenMode) => {
     setStoreStatusError(null);
     setCloseMessageDraft(storeStatus.closed_message || '');
+
+    const existingReopenMs = storeStatus.reopen_at
+      ? new Date(storeStatus.reopen_at).getTime()
+      : NaN;
+    const hasFutureReopen = !Number.isNaN(existingReopenMs) && existingReopenMs > Date.now();
+
+    if (preferredMode) {
+      setReopenMode(preferredMode);
+    } else if (hasFutureReopen) {
+      setReopenMode('schedule');
+    } else {
+      setReopenMode('none');
+    }
+
+    if (hasFutureReopen) {
+      const remainingMins = Math.max(1, Math.ceil((existingReopenMs - Date.now()) / 60000));
+      setTimerHours(String(Math.floor(remainingMins / 60)));
+      setTimerMinutes(String(remainingMins % 60));
+      setScheduledDateTime(toLocalDateTimeInputValue(new Date(existingReopenMs)));
+    } else {
+      setTimerHours('0');
+      setTimerMinutes('30');
+      setScheduledDateTime(toLocalDateTimeInputValue(new Date(Date.now() + 60 * 60 * 1000)));
+    }
+
     setCloseModalOpen(true);
   };
 
+  const computeDraftReopenIso = (): { iso: string | null; error?: string } => {
+    if (reopenMode === 'none') {
+      return { iso: null };
+    }
+    if (reopenMode === 'duration') {
+      const hrs = Math.max(0, Number.parseInt(timerHours || '0', 10) || 0);
+      const mins = Math.max(0, Number.parseInt(timerMinutes || '0', 10) || 0);
+      const totalMins = hrs * 60 + mins;
+      if (totalMins <= 0) {
+        return { iso: null, error: 'Enter at least 1 minute for the opening timer.' };
+      }
+      return { iso: new Date(Date.now() + totalMins * 60_000).toISOString() };
+    }
+    if (!scheduledDateTime) {
+      return { iso: null, error: 'Select a date and time for store opening.' };
+    }
+    const parsed = new Date(scheduledDateTime);
+    if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+      return { iso: null, error: 'Scheduled opening date and time must be in the future.' };
+    }
+    return { iso: parsed.toISOString() };
+  };
+
   const handleConfirmCloseStore = async () => {
+    const { iso, error: validationError } = computeDraftReopenIso();
+    if (validationError) {
+      setStoreStatusError(validationError);
+      return;
+    }
+
     setStoreStatusError(null);
     setStoreToggleBusy(true);
     try {
-      const updated = await setStoreStatusAdmin(false, closeMessageDraft);
+      const updated = await setStoreStatusAdmin(false, closeMessageDraft, iso);
+      autoReopenTriggeredForRef.current = null;
       setStoreStatus(updated);
       setCloseModalOpen(false);
     } catch (err) {
@@ -374,7 +478,7 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
                 <span className="text-[10px] font-semibold text-[#0F5132] shrink-0">Edit</span>
               </button>
 
-              {/* Live Store Open / Store Close Buttons */}
+              {/* Live Store Open / Store Close / Schedule Open Buttons */}
               <div
                 className="inline-flex items-center rounded-md border border-neutral-200 bg-neutral-100 p-0.5"
                 role="group"
@@ -385,7 +489,7 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
                   disabled={storeToggleBusy}
                   onClick={() => void handleOpenStore()}
                   className={`inline-flex h-8 items-center gap-1 rounded px-2.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
-                    storeStatus.is_open
+                    isStoreCurrentlyOpen(storeStatus, storeClockMs)
                       ? 'bg-[#0F5132] text-white shadow-xs'
                       : 'text-neutral-600 hover:text-neutral-900'
                   }`}
@@ -396,15 +500,25 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
                 <button
                   type="button"
                   disabled={storeToggleBusy}
-                  onClick={openCloseStoreModal}
+                  onClick={() => openCloseStoreModal('duration')}
                   className={`inline-flex h-8 items-center gap-1 rounded px-2.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
-                    !storeStatus.is_open
+                    !isStoreCurrentlyOpen(storeStatus, storeClockMs)
                       ? 'bg-red-600 text-white shadow-xs'
                       : 'text-neutral-600 hover:text-red-700'
                   }`}
                 >
                   <Moon className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Store Close</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={storeToggleBusy}
+                  onClick={() => openCloseStoreModal('schedule')}
+                  className="inline-flex h-8 items-center gap-1 rounded px-2.5 text-xs font-semibold text-neutral-700 hover:bg-white hover:text-[#0F5132] transition-colors disabled:opacity-60"
+                  title="Schedule opening date and time"
+                >
+                  <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Schedule Open</span>
                 </button>
               </div>
 
@@ -493,40 +607,60 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
             </div>
           )}
 
-          {!storeStatus.is_open && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900">
-              <div className="flex items-start gap-2.5">
-                <Moon className="w-4 h-4 shrink-0 mt-0.5 text-red-700" aria-hidden="true" />
-                <div>
-                  <p className="font-semibold text-red-900">
-                    Store is currently CLOSED for students
-                  </p>
-                  {storeStatus.closed_message && (
-                    <p className="mt-0.5 text-red-800">
-                      Message shown: &ldquo;{storeStatus.closed_message}&rdquo;
+          {!isStoreCurrentlyOpen(storeStatus, storeClockMs) && (() => {
+            const adminCountdown = storeStatus.reopen_at
+              ? formatReopenCountdown(storeStatus.reopen_at, storeClockMs)
+              : null;
+            const adminReopenTime = storeStatus.reopen_at
+              ? formatReopenTime(storeStatus.reopen_at, storeClockMs)
+              : null;
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900">
+                <div className="flex items-start gap-2.5">
+                  <Moon className="w-4 h-4 shrink-0 mt-0.5 text-red-700" aria-hidden="true" />
+                  <div>
+                    <p className="font-semibold text-red-900">
+                      Store is currently CLOSED for students
                     </p>
-                  )}
+                    {adminReopenTime && adminCountdown && !adminCountdown.isDone && (
+                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 font-medium text-red-800">
+                        <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          Opens at <strong>{adminReopenTime.dateTimeLabel}</strong> (
+                          <span className="font-display font-bold tabular-nums">
+                            {adminCountdown.label}
+                          </span>{' '}
+                          left)
+                        </span>
+                      </p>
+                    )}
+                    {storeStatus.closed_message && (
+                      <p className="mt-0.5 text-red-800">
+                        Message shown: &ldquo;{storeStatus.closed_message}&rdquo;
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openCloseStoreModal()}
+                    className="h-8 rounded-md border border-red-300 bg-white px-3 text-xs font-medium text-red-800 hover:bg-red-100"
+                  >
+                    Edit Timer &amp; Message
+                  </button>
+                  <button
+                    type="button"
+                    disabled={storeToggleBusy}
+                    onClick={() => void handleOpenStore()}
+                    className="h-8 rounded-md bg-[#0F5132] px-3 text-xs font-semibold text-white hover:bg-[#0B3D26] disabled:opacity-60"
+                  >
+                    Reopen Store
+                  </button>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={openCloseStoreModal}
-                  className="h-8 rounded-md border border-red-300 bg-white px-3 text-xs font-medium text-red-800 hover:bg-red-100"
-                >
-                  Edit Message
-                </button>
-                <button
-                  type="button"
-                  disabled={storeToggleBusy}
-                  onClick={() => void handleOpenStore()}
-                  className="h-8 rounded-md bg-[#0F5132] px-3 text-xs font-semibold text-white hover:bg-[#0B3D26] disabled:opacity-60"
-                >
-                  Reopen Store
-                </button>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {loading ? (
             <div className="space-y-4">
@@ -625,84 +759,230 @@ export function AdminDashboard({ onSignOut, onGoToStore }: AdminDashboardProps) 
         </main>
       </div>
 
-      {/* Store Close Confirmation & Student Message Modal */}
-      {closeModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="store-close-title"
-        >
-          <div className="w-full max-w-md rounded-lg border border-neutral-200 bg-white p-6">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 id="store-close-title" className="font-display text-base font-bold text-neutral-900">
-                  Close Store for Students?
-                </h2>
-                <p className="mt-1 text-xs leading-relaxed text-neutral-500">
-                  Students will immediately see that the store is closed along with the message you enter below.
-                </p>
+      {/* Store Close / Opening Timer / Schedule Open Modal */}
+      {closeModalOpen && (() => {
+        const preview = computeDraftReopenIso();
+        const previewTime = preview.iso ? formatReopenTime(preview.iso) : null;
+        const previewCountdown = preview.iso ? formatReopenCountdown(preview.iso) : null;
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="store-close-title"
+          >
+            <div className="w-full max-w-md rounded-lg border border-neutral-200 bg-white p-6 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 id="store-close-title" className="font-display text-base font-bold text-neutral-900">
+                    {reopenMode === 'schedule'
+                      ? 'Schedule Store Opening'
+                      : 'Close Store & Set Opening Timer'}
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-neutral-500">
+                    Students will see that the store is closed along with the countdown timer, opening time, and message below.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={storeToggleBusy}
+                  onClick={() => setCloseModalOpen(false)}
+                  aria-label="Cancel"
+                  className="rounded-md p-1 text-neutral-400 hover:text-neutral-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                disabled={storeToggleBusy}
-                onClick={() => setCloseModalOpen(false)}
-                aria-label="Cancel"
-                className="rounded-md p-1 text-neutral-400 hover:text-neutral-700"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            {storeStatusError && (
-              <div
-                role="alert"
-                className="mt-3 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800"
-              >
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{storeStatusError}</span>
+              {storeStatusError && (
+                <div
+                  role="alert"
+                  className="mt-3 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{storeStatusError}</span>
+                </div>
+              )}
+
+              {/* Reopen Mode Tabs */}
+              <div className="mt-4">
+                <span className="block text-xs font-medium text-neutral-700 mb-1.5">
+                  When will the store open?
+                </span>
+                <div className="grid grid-cols-3 gap-1.5 rounded-md border border-neutral-200 bg-neutral-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStoreStatusError(null);
+                      setReopenMode('duration');
+                    }}
+                    className={`rounded px-2 py-1.5 text-xs font-semibold transition-colors ${
+                      reopenMode === 'duration'
+                        ? 'bg-white text-[#0F5132] shadow-xs'
+                        : 'text-neutral-600 hover:text-neutral-900'
+                    }`}
+                  >
+                    Timer (Hr/Min)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStoreStatusError(null);
+                      setReopenMode('schedule');
+                    }}
+                    className={`rounded px-2 py-1.5 text-xs font-semibold transition-colors ${
+                      reopenMode === 'schedule'
+                        ? 'bg-white text-[#0F5132] shadow-xs'
+                        : 'text-neutral-600 hover:text-neutral-900'
+                    }`}
+                  >
+                    Schedule Time
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStoreStatusError(null);
+                      setReopenMode('none');
+                    }}
+                    className={`rounded px-2 py-1.5 text-xs font-semibold transition-colors ${
+                      reopenMode === 'none'
+                        ? 'bg-white text-neutral-900 shadow-xs'
+                        : 'text-neutral-600 hover:text-neutral-900'
+                    }`}
+                  >
+                    No Timer
+                  </button>
+                </div>
               </div>
-            )}
 
-            <div className="mt-4">
-              <label
-                htmlFor="store-closed-message"
-                className="block text-xs font-medium text-neutral-700"
-              >
-                Message for students
-              </label>
-              <textarea
-                id="store-closed-message"
-                rows={3}
-                value={closeMessageDraft}
-                onChange={(e) => setCloseMessageDraft(e.target.value)}
-                placeholder="Write a message for students (e.g., Closed for tonight, back tomorrow at 10 PM)"
-                className="mt-1.5 w-full rounded-md border border-neutral-300 p-3 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-[#0F5132] focus:outline-none"
-              />
-            </div>
+              {reopenMode === 'duration' && (
+                <div className="mt-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="timer-hours" className="block text-[11px] font-medium text-neutral-600">
+                        Hours
+                      </label>
+                      <input
+                        id="timer-hours"
+                        type="number"
+                        min={0}
+                        max={168}
+                        value={timerHours}
+                        onChange={(e) => setTimerHours(e.target.value)}
+                        className="mt-1 h-9 w-full rounded-md border border-neutral-300 bg-white px-2.5 text-sm font-display font-semibold tabular-nums text-neutral-900 focus:border-[#0F5132] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="timer-minutes" className="block text-[11px] font-medium text-neutral-600">
+                        Minutes
+                      </label>
+                      <input
+                        id="timer-minutes"
+                        type="number"
+                        min={0}
+                        max={59}
+                        value={timerMinutes}
+                        onChange={(e) => setTimerMinutes(e.target.value)}
+                        className="mt-1 h-9 w-full rounded-md border border-neutral-300 bg-white px-2.5 text-sm font-display font-semibold tabular-nums text-neutral-900 focus:border-[#0F5132] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { label: '15m', h: '0', m: '15' },
+                      { label: '30m', h: '0', m: '30' },
+                      { label: '1h', h: '1', m: '0' },
+                      { label: '2h', h: '2', m: '0' },
+                      { label: '4h', h: '4', m: '0' },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          setTimerHours(preset.h);
+                          setTimerMinutes(preset.m);
+                        }}
+                        className="rounded border border-neutral-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-neutral-700 hover:border-[#0F5132] hover:text-[#0F5132]"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
-            <div className="mt-5 flex items-center justify-end gap-3">
-              <button
-                type="button"
-                disabled={storeToggleBusy}
-                onClick={() => setCloseModalOpen(false)}
-                className="min-h-[40px] rounded-md border border-neutral-300 bg-white px-4 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={storeToggleBusy}
-                onClick={() => void handleConfirmCloseStore()}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-md bg-red-600 px-4 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
-              >
-                {storeToggleBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Confirm Close</span>
-              </button>
+              {reopenMode === 'schedule' && (
+                <div className="mt-3 rounded-md border border-neutral-200 bg-neutral-50 p-3">
+                  <label
+                    htmlFor="schedule-open-datetime"
+                    className="block text-[11px] font-medium text-neutral-600"
+                  >
+                    Opening Date &amp; Time
+                  </label>
+                  <input
+                    id="schedule-open-datetime"
+                    type="datetime-local"
+                    min={toLocalDateTimeInputValue(new Date())}
+                    value={scheduledDateTime}
+                    onChange={(e) => setScheduledDateTime(e.target.value)}
+                    className="mt-1 h-10 w-full rounded-md border border-neutral-300 bg-white px-3 text-sm font-medium text-neutral-900 focus:border-[#0F5132] focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {previewTime && previewCountdown && !previewCountdown.isDone && (
+                <div className="mt-3 flex items-center justify-between rounded-md border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950">
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <Clock className="w-3.5 h-3.5 text-[#0F5132]" aria-hidden="true" />
+                    <span>Opens {previewTime.dateTimeLabel}</span>
+                  </span>
+                  <span className="font-display font-bold tabular-nums text-[#0F5132]">
+                    {previewCountdown.label}
+                  </span>
+                </div>
+              )}
+
+              <div className="mt-4">
+                <label
+                  htmlFor="store-closed-message"
+                  className="block text-xs font-medium text-neutral-700"
+                >
+                  Message for students (optional)
+                </label>
+                <textarea
+                  id="store-closed-message"
+                  rows={2}
+                  value={closeMessageDraft}
+                  onChange={(e) => setCloseMessageDraft(e.target.value)}
+                  placeholder="Write a message for students (e.g., Restocking snacks, opening soon)"
+                  className="mt-1.5 w-full rounded-md border border-neutral-300 p-3 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-[#0F5132] focus:outline-none"
+                />
+              </div>
+
+              <div className="mt-5 flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  disabled={storeToggleBusy}
+                  onClick={() => setCloseModalOpen(false)}
+                  className="min-h-[40px] rounded-md border border-neutral-300 bg-white px-4 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={storeToggleBusy}
+                  onClick={() => void handleConfirmCloseStore()}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-md bg-red-600 px-4 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                >
+                  {storeToggleBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{reopenMode === 'none' ? 'Confirm Close' : 'Close & Start Timer'}</span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Edit Pickup Location Modal */}
       {pickupModalOpen && (
