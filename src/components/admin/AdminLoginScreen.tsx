@@ -1,21 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { AlertCircle, ArrowLeft, Loader2, Lock } from 'lucide-react';
-import { getStoreConfig, type StoreId } from '../../types/database';
 import { NightBiteLogo } from '../NightBiteLogo';
-import { StoreSelector } from '../StoreSelector';
 
 interface AdminLoginScreenProps {
   isConfigured: boolean;
-  selectedStore: StoreId;
-  onSelectStore: (storeId: StoreId) => void;
-  onLogin: (email: string, password: string, storeId: StoreId) => Promise<void>;
+  onLogin: (email: string, password: string) => Promise<void>;
   onBackToStore: () => void;
 }
 
 export function AdminLoginScreen({
   isConfigured,
-  selectedStore,
-  onSelectStore,
   onLogin,
   onBackToStore,
 }: AdminLoginScreenProps) {
@@ -23,8 +17,6 @@ export function AdminLoginScreen({
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const activeStore = getStoreConfig(selectedStore);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -35,7 +27,7 @@ export function AdminLoginScreen({
     setError(null);
     setLoading(true);
     try {
-      await onLogin(email, password, selectedStore);
+      await onLogin(email, password);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed.');
     } finally {
@@ -52,7 +44,7 @@ export function AdminLoginScreen({
           className="mb-6 inline-flex items-center gap-1.5 text-xs font-medium text-neutral-600 hover:text-neutral-900"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to {activeStore.name} Store</span>
+          <span>Back to NightBite Store</span>
         </button>
 
         <div className="rounded-lg border border-neutral-200 bg-white p-6">
@@ -62,22 +54,11 @@ export function AdminLoginScreen({
           </div>
 
           <h1 className="mt-5 font-display text-lg font-bold text-neutral-900">
-            {activeStore.name} Admin Sign In
+            Admin Sign In
           </h1>
           <p className="mt-1 text-xs text-neutral-500">
-            Separate admin portal for {activeStore.name} store only.
+            Sign in with your administrator credentials.
           </p>
-
-          <div className="mt-4">
-            <StoreSelector
-              selectedStore={selectedStore}
-              onSelectStore={(nextStore) => {
-                setError(null);
-                onSelectStore(nextStore);
-              }}
-              label="Select Admin Store"
-            />
-          </div>
 
           {!isConfigured && (
             <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
@@ -106,7 +87,7 @@ export function AdminLoginScreen({
                 type="text"
                 autoComplete="username"
                 required
-                placeholder={selectedStore === 'vedavati' ? 'adminvedavati' : 'Admin username'}
+                placeholder="Admin username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="mt-1 h-10 w-full rounded-md border border-neutral-300 px-3 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-[#0F5132] focus:outline-none"
@@ -139,7 +120,7 @@ export function AdminLoginScreen({
                   <span>Signing in...</span>
                 </>
               ) : (
-                <span>Sign In to {activeStore.name}</span>
+                <span>Sign In</span>
               )}
             </button>
           </form>

@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Clock, Loader2, MapPin, Plus, ReceiptText } from 'lucide-react';
-import { getStoreConfig, OrderStatus, type Order, type StoreId } from '../../types/database';
+import { AlertCircle, Clock, Hourglass, Loader2, MapPin, Plus, ReceiptText } from 'lucide-react';
+import {
+  getStoreConfig,
+  OrderStatus,
+  type Order,
+  type QueuePositionInfo,
+  type StoreId,
+} from '../../types/database';
 import {
   extractErrorMessage,
   formatCountdown,
@@ -15,6 +21,7 @@ import { StatusLabel } from '../StatusLabel';
 interface CustomerOrdersProps {
   selectedStore: StoreId;
   orders: Order[];
+  queueInfoMap: Record<string, QueuePositionInfo>;
   loading: boolean;
   serverOffsetMs: number;
   pickupLocation: string;
@@ -27,6 +34,7 @@ interface CustomerOrdersProps {
 export function CustomerOrders({
   selectedStore,
   orders,
+  queueInfoMap,
   loading,
   serverOffsetMs,
   pickupLocation,
@@ -118,6 +126,7 @@ export function CustomerOrders({
                 </h2>
                 <ActiveOrderCard
                   order={activeOrder}
+                  queueInfo={queueInfoMap[activeOrder.id]}
                   serverNowMs={nowMs}
                   pickupLocation={pickupLocation}
                   onExtendDeadline={onExtendDeadline}
@@ -150,12 +159,14 @@ export function CustomerOrders({
 
 function ActiveOrderCard({
   order,
+  queueInfo,
   serverNowMs,
   pickupLocation,
   onExtendDeadline,
   onCancelOrder,
 }: {
   order: Order;
+  queueInfo?: QueuePositionInfo;
   serverNowMs: number;
   pickupLocation: string;
   onExtendDeadline: (orderId: string) => Promise<void>;
@@ -286,8 +297,25 @@ function ActiveOrderCard({
           </div>
         </div>
       ) : (
-        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-          Waiting for order confirmation from the NightBite team. Pickup location will appear once confirmed.
+        <div className="mt-4 rounded-lg border-2 border-amber-300 bg-amber-50/80 p-4 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-800">
+              <Hourglass className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>You are in a queue</span>
+            </span>
+            {queueInfo && (
+              <span className="rounded-md bg-amber-100 px-2.5 py-1 font-display text-xs font-bold tabular-nums text-amber-900">
+                Queue Line #{queueInfo.position}
+                {queueInfo.total > 1 ? ` of ${queueInfo.total}` : ''}
+              </span>
+            )}
+          </div>
+          <p className="text-xs leading-relaxed text-amber-900">
+            Another order is currently holding the remaining stock. If that order is cancelled or expires, your order will be automatically accepted and your pickup location &amp; 15-minute timer will appear here.
+          </p>
+          <p className="text-[11px] font-medium text-amber-800">
+            If the remaining items are collected before your turn, this queued order will be automatically rejected as out of stock.
+          </p>
         </div>
       )}
 
@@ -325,7 +353,7 @@ function ActiveOrderCard({
         </span>
       </div>
 
-      {isAccepted && (
+      {(isAccepted || order.status === OrderStatus.PENDING) && (
         <div className="mt-4 border-t border-neutral-100 pt-3 space-y-2.5">
           {cancelError && (
             <div
@@ -345,7 +373,7 @@ function ActiveOrderCard({
             }}
             className="flex h-10 w-full items-center justify-center rounded-lg border border-red-200 bg-red-50/70 px-4 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50"
           >
-            Cancel Order
+            {order.status === OrderStatus.PENDING ? 'Leave Queue & Cancel Order' : 'Cancel Order'}
           </button>
         </div>
       )}
@@ -353,7 +381,11 @@ function ActiveOrderCard({
       <ConfirmDialog
         open={cancelConfirmOpen}
         title={`Cancel Order #${order.order_number}?`}
-        description="Are you sure you want to cancel this order? Reserved snacks will be released back to the store."
+        description={
+          order.status === OrderStatus.PENDING
+            ? 'Are you sure you want to leave the queue and cancel this order?'
+            : 'Are you sure you want to cancel this order? Reserved snacks will be released back to the store.'
+        }
         confirmLabel="Yes, Cancel Order"
         cancelLabel="Keep Order"
         tone="danger"
@@ -379,6 +411,13 @@ function OrderHistoryCard({ order }: { order: Order }) {
         </div>
         <StatusLabel status={order.status} />
       </div>
+
+      {order.status === OrderStatus.REJECTED && (
+        <div className="mt-2.5 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{order.rejection_reason || 'Out of stock items'}</span>
+        </div>
+      )}
 
       <div className="mt-3 divide-y divide-neutral-100 border-t border-neutral-100">
         {(order.order_items ?? []).map((item) => (

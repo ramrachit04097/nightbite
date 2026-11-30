@@ -11,7 +11,7 @@ const STATUS_META: Record<
   { label: string; colorClass: string; Icon: typeof Clock }
 > = {
   [OrderStatus.PENDING]: {
-    label: 'PENDING',
+    label: 'IN QUEUE',
     colorClass: 'text-amber-700',
     Icon: Hourglass,
   },

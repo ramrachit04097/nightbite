@@ -7,6 +7,7 @@ import {
   type Order,
   type PlaceOrderResult,
   type Product,
+  type QueuePositionInfo,
   type ServerStatus,
   type StoreId,
   type StoreStatus,
@@ -91,7 +92,6 @@ export async function checkIsAdmin(): Promise<boolean> {
 export async function signInAdmin(
   identifier: string,
   password: string,
-  expectedStore?: StoreId,
 ): Promise<StoreId> {
   const client = requireSupabase();
   const trimmed = identifier.trim().toLowerCase();
@@ -110,15 +110,6 @@ export async function signInAdmin(
   if (!adminStore) {
     await client.auth.signOut();
     throw new Error('This account is not authorized as a NightBite administrator.');
-  }
-
-  if (expectedStore && adminStore !== expectedStore) {
-    await client.auth.signOut();
-    const assignedName = getStoreConfig(adminStore).name;
-    const expectedName = getStoreConfig(expectedStore).name;
-    throw new Error(
-      `This admin account belongs to ${assignedName}, not ${expectedName}. Select ${assignedName} to sign in.`,
-    );
   }
 
   return adminStore;
@@ -752,22 +743,20 @@ export async function fetchAllOrdersAdmin(storeId: StoreId): Promise<Order[]> {
   return (data ?? []) as Order[];
 }
 
-export async function acceptOrderAdmin(orderId: string): Promise<Order> {
+export async function fetchCustomerQueueInfo(
+  storeId: StoreId = 'ganga_b',
+): Promise<Record<string, QueuePositionInfo>> {
   const client = requireSupabase();
-  const { data, error } = await client.rpc('admin_accept_order', {
-    p_order_id: orderId,
+  const { data, error } = await client.rpc('get_customer_queue_info', {
+    p_store_id: storeId,
   });
-  if (error) throw new Error(error.message);
-  return data as Order;
-}
-
-export async function rejectOrderAdmin(orderId: string): Promise<Order> {
-  const client = requireSupabase();
-  const { data, error } = await client.rpc('admin_reject_order', {
-    p_order_id: orderId,
-  });
-  if (error) throw new Error(error.message);
-  return data as Order;
+  if (error) {
+    if (isMissingMultiStoreColumnOrRpc(error.message) || error.message.includes('get_customer_queue_info')) {
+      return {};
+    }
+    throw new Error(error.message);
+  }
+  return (data ?? {}) as Record<string, QueuePositionInfo>;
 }
 
 export async function confirmCollectionAdmin(orderId: string): Promise<Order> {

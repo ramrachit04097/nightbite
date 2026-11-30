@@ -9,6 +9,7 @@ import {
   fetchActiveProducts,
   fetchCartItems,
   fetchCustomerOrders,
+  fetchCustomerQueueInfo,
   fetchStoreStatus,
   getAdminStore,
   getServerStatus,
@@ -24,6 +25,7 @@ import {
   OrderStatus,
   type Order,
   type Product,
+  type QueuePositionInfo,
   type ServerStatus,
   type StoreId,
   type StoreStatus,
@@ -89,6 +91,7 @@ export default function App() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [queueInfoMap, setQueueInfoMap] = useState<Record<string, QueuePositionInfo>>({});
   const [loadingOrders, setLoadingOrders] = useState(false);
 
   const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
@@ -154,25 +157,28 @@ export default function App() {
     setLoadingProducts(true);
     setLoadingOrders(true);
     try {
-      const [statusData, productsData, ordersData, cartData, nextStoreStatus] = await Promise.all([
-        getServerStatus(storeId),
-        fetchActiveProducts(storeId),
-        fetchCustomerOrders(uid, storeId),
-        fetchCartItems(uid, storeId),
-        fetchStoreStatus(storeId).catch(() => ({
-          store_id: storeId,
-          is_open: true,
-          closed_message: '',
-          pickup_location: getStoreConfig(storeId).defaultPickupLocation,
-          reopen_at: null,
-        })),
-      ]);
+      const [statusData, productsData, ordersData, queueData, cartData, nextStoreStatus] =
+        await Promise.all([
+          getServerStatus(storeId),
+          fetchActiveProducts(storeId),
+          fetchCustomerOrders(uid, storeId),
+          fetchCustomerQueueInfo(storeId),
+          fetchCartItems(uid, storeId),
+          fetchStoreStatus(storeId).catch(() => ({
+            store_id: storeId,
+            is_open: true,
+            closed_message: '',
+            pickup_location: getStoreConfig(storeId).defaultPickupLocation,
+            reopen_at: null,
+          })),
+        ]);
       if (selectedStoreRef.current !== storeId) return;
       setServerStatus(statusData);
       setServerOffsetMs(new Date(statusData.server_now).getTime() - Date.now());
       setProducts(productsData);
       prevOrderStatusMapRef.current = new Map(ordersData.map((o) => [o.id, o.status]));
       setOrders(ordersData);
+      setQueueInfoMap(queueData);
       setCartQuantities(cartData);
       setStoreStatus(nextStoreStatus);
     } catch {
@@ -194,8 +200,8 @@ export default function App() {
       for (const [productId, qty] of Object.entries(prev)) {
         const product = productMap.get(productId);
         if (!product) continue;
-        const available = getAvailableStock(product.total_stock, product.reserved_stock);
-        const clamped = Math.min(qty, Math.min(5, available));
+        // Clamp against total_stock (not available) so customers with items in cart can still place into queue
+        const clamped = Math.min(qty, Math.min(5, product.total_stock));
         if (clamped !== qty) changed = true;
         if (clamped > 0) next[productId] = clamped;
       }
@@ -279,13 +285,15 @@ export default function App() {
   const refreshCustomerOrdersAndStatus = useCallback(
     async (uid: string, storeId: StoreId) => {
       try {
-        const [statusData, ordersData] = await Promise.all([
+        const [statusData, ordersData, queueData] = await Promise.all([
           getServerStatus(storeId),
           fetchCustomerOrders(uid, storeId),
+          fetchCustomerQueueInfo(storeId),
         ]);
         if (selectedStoreRef.current !== storeId) return;
         setServerStatus(statusData);
         setServerOffsetMs(new Date(statusData.server_now).getTime() - Date.now());
+        setQueueInfoMap(queueData);
         syncCustomerOrdersWithSounds(ordersData);
       } catch {
         // Ignore transient fetch errors
@@ -305,6 +313,7 @@ export default function App() {
       prevOrderStatusMapRef.current = null;
       setProducts([]);
       setOrders([]);
+      setQueueInfoMap({});
       setCartQuantities({});
       setServerStatus(null);
       setStoreStatus({
@@ -403,6 +412,7 @@ export default function App() {
             setAdminStore(null);
             prevOrderStatusMapRef.current = null;
             setOrders([]);
+            setQueueInfoMap({});
             setCartQuantities({});
             setServerStatus(null);
           }
@@ -620,13 +630,9 @@ export default function App() {
     }
   };
 
-  const handleAdminLogin = async (
-    username: string,
-    password: string,
-    expectedStore: StoreId,
-  ) => {
+  const handleAdminLogin = async (username: string, password: string) => {
     unlockNotificationAudio();
-    const assignedStore = await signInAdmin(username, password, expectedStore);
+    const assignedStore = await signInAdmin(username, password);
     setSelectedStore(assignedStore);
     try {
       window.localStorage.setItem(SELECTED_STORE_STORAGE_KEY, assignedStore);
@@ -694,7 +700,11 @@ export default function App() {
     }
 
     const result = await placeCustomerOrder(items, activeStoreId);
-    playOrderPlacedPing();
+    if (result.status === OrderStatus.ACCEPTED) {
+      playOrderConfirmedPing();
+    } else {
+      playOrderPlacedPing();
+    }
     if (prevOrderStatusMapRef.current) {
       prevOrderStatusMapRef.current.set(result.order_id, result.status);
     } else {
@@ -783,8 +793,6 @@ export default function App() {
       <>
         <AdminLoginScreen
           isConfigured={supabaseReady}
-          selectedStore={selectedStore}
-          onSelectStore={handleSelectStore}
           onLogin={handleAdminLogin}
           onBackToStore={() => navigate('customer')}
         />
@@ -814,9 +822,6 @@ export default function App() {
           isConfigured={supabaseReady}
           loading={guestLoading}
           error={guestError}
-          selectedStore={selectedStore}
-          storeStatus={storeStatus}
-          onSelectStore={handleSelectStore}
           onContinueAsGuest={handleContinueAsGuest}
           onOpenAdminLogin={() => navigate('admin-login')}
         />
@@ -915,6 +920,7 @@ export default function App() {
         <CustomerOrders
           selectedStore={selectedStore}
           orders={orders}
+          queueInfoMap={queueInfoMap}
           loading={loadingOrders}
           serverOffsetMs={serverOffsetMs}
           pickupLocation={storeStatus.pickup_location}

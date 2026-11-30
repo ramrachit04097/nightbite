@@ -82,6 +82,7 @@ export interface Order {
   cancelled_at: string | null;
   expired_at: string | null;
   deadline_extended?: boolean;
+  rejection_reason?: string | null;
   order_items?: OrderItem[];
 }
 
@@ -123,4 +124,10 @@ export interface PlaceOrderResult {
   total_amount: number;
   status: OrderStatus;
   created_at: string;
+  queue_position?: number | null;
+}
+
+export interface QueuePositionInfo {
+  position: number;
+  total: number;
 }

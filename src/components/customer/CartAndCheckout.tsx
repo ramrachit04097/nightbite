@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  Hourglass,
   Loader2,
   Minus,
   Plus,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   getStoreConfig,
+  OrderStatus,
   type PlaceOrderResult,
   type Product,
   type StoreId,
@@ -66,8 +68,13 @@ export function CartAndCheckout({
     0,
   );
 
-  const stockIssues = cartEntries.filter(
-    ({ product, qty }) => qty > getAvailableStock(product.total_stock, product.reserved_stock),
+  const hardStockIssues = cartEntries.filter(
+    ({ product, qty }) => qty > product.total_stock,
+  );
+  const queuedStockItems = cartEntries.filter(
+    ({ product, qty }) =>
+      qty <= product.total_stock &&
+      qty > getAvailableStock(product.total_stock, product.reserved_stock),
   );
   const belowMinItems = totalItems < MIN_CART_ITEMS;
   const itemsNeeded = Math.max(0, MIN_CART_ITEMS - totalItems);
@@ -87,28 +94,44 @@ export function CartAndCheckout({
   };
 
   if (step === 'confirmed' && confirmedOrder) {
+    const isQueued = confirmedOrder.status === OrderStatus.PENDING;
+
     return (
       <div className="min-h-screen bg-white pb-24">
         <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
           <div className="mx-auto flex h-14 max-w-2xl items-center gap-2.5 px-4">
             <NightBiteLogo size="sm" showText={false} />
             <h1 className="font-display text-base font-bold text-neutral-900">
-              Order Confirmed · {activeStore.name}
+              {isQueued ? 'Order Queued' : 'Order Accepted'} · {activeStore.name}
             </h1>
           </div>
         </header>
 
         <main className="mx-auto max-w-2xl px-4 pt-10">
           <div className="rounded-lg border border-neutral-200 bg-white p-6 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-[#0F5132]">
-              <CheckCircle2 className="w-7 h-7" aria-hidden="true" />
+            <div
+              className={`mx-auto flex h-12 w-12 items-center justify-center rounded-full ${
+                isQueued
+                  ? 'bg-amber-50 text-amber-700'
+                  : 'bg-emerald-50 text-[#0F5132]'
+              }`}
+            >
+              {isQueued ? (
+                <Hourglass className="w-7 h-7" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="w-7 h-7" aria-hidden="true" />
+              )}
             </div>
 
             <h2 className="mt-4 font-display text-xl font-bold text-neutral-900">
-              Order placed successfully!
+              {isQueued ? 'Order Added to Queue' : 'Order Accepted!'}
             </h2>
             <p className="mt-1.5 text-sm text-neutral-600">
-              Waiting for order confirmation.
+              {isQueued
+                ? confirmedOrder.queue_position
+                  ? `You are in a queue (#${confirmedOrder.queue_position} in line). Your order will be automatically accepted if an earlier order is cancelled.`
+                  : 'You are in a queue. Your order will be automatically accepted if an earlier order is cancelled.'
+                : 'Your order is confirmed and ready for self pickup!'}
             </p>
 
             <div className="mt-6 border-t border-neutral-100 pt-4 text-left space-y-2 text-sm">
@@ -118,6 +141,14 @@ export function CartAndCheckout({
                   #{confirmedOrder.order_number}
                 </span>
               </div>
+              {isQueued && confirmedOrder.queue_position && (
+                <div className="flex items-center justify-between">
+                  <span className="text-neutral-500">Queue Line</span>
+                  <span className="font-display font-bold text-amber-700">
+                    #{confirmedOrder.queue_position} in line
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <span className="text-neutral-500">Total Amount</span>
                 <span className="font-mono font-semibold tabular-nums text-neutral-900">
@@ -127,7 +158,9 @@ export function CartAndCheckout({
             </div>
 
             <p className="mt-4 text-xs text-neutral-500">
-              Self pickup at the designated room — exact room will appear once your order is confirmed.
+              {isQueued
+                ? 'If remaining stock is collected before your turn, this order will be automatically rejected as out of stock.'
+                : 'Self pickup at the designated room — view pickup location and 15-minute timer in My Orders.'}
             </p>
 
             <button
@@ -227,14 +260,26 @@ export function CartAndCheckout({
           </div>
         )}
 
-        {stockIssues.length > 0 && (
+        {hardStockIssues.length > 0 && (
           <div
             role="alert"
             className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3.5 text-xs leading-relaxed text-red-800"
           >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <span>
-              Stock updated for {stockIssues.map((s) => s.product.name).join(', ')}. Adjust quantities before ordering.
+              Out of stock for {hardStockIssues.map((s) => s.product.name).join(', ')}. Adjust quantities before ordering.
+            </span>
+          </div>
+        )}
+
+        {hardStockIssues.length === 0 && queuedStockItems.length > 0 && (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-900"
+          >
+            <Hourglass className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              {queuedStockItems.map((s) => s.product.name).join(', ')} currently reserved by earlier uncollected orders. Placing your order will add you to the <strong>queue</strong> — if an earlier order is cancelled, yours will be automatically accepted!
             </span>
           </div>
         )}
@@ -297,11 +342,15 @@ export function CartAndCheckout({
                           {formatINR(product.selling_price)}
                         </span>
                       </p>
-                      {qty > available && (
+                      {qty > product.total_stock ? (
                         <p className="mt-0.5 text-[11px] font-medium text-red-700">
-                          Only {available} available
+                          Only {product.total_stock} left in stock
                         </p>
-                      )}
+                      ) : qty > available ? (
+                        <p className="mt-0.5 text-[11px] font-medium text-amber-700">
+                          Reserved by earlier order · Will enter queue
+                        </p>
+                      ) : null}
                     </div>
 
                     <div className="flex flex-col items-end gap-1.5 shrink-0">
@@ -350,7 +399,7 @@ export function CartAndCheckout({
 
             <button
               type="button"
-              disabled={isBlocked || hasOrderedToday || stockIssues.length > 0 || belowMinItems}
+              disabled={isBlocked || hasOrderedToday || hardStockIssues.length > 0 || belowMinItems}
               onClick={() => {
                 setError(null);
                 setStep('checkout');
@@ -410,7 +459,7 @@ export function CartAndCheckout({
             <button
               type="button"
               disabled={
-                submitting || isBlocked || hasOrderedToday || stockIssues.length > 0 || belowMinItems
+                submitting || isBlocked || hasOrderedToday || hardStockIssues.length > 0 || belowMinItems
               }
               onClick={handleConfirmOrder}
               className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#0F5132] px-4 text-sm font-semibold tracking-wide text-white transition-colors hover:bg-[#0B3D26] disabled:cursor-not-allowed disabled:opacity-50"

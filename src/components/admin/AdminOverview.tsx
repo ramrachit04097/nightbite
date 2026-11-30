@@ -66,7 +66,7 @@ export function AdminOverview({
 
   const orderMetrics = [
     { label: "Today's Orders", value: String(todaysOrders.length) },
-    { label: 'Pending Orders', value: String(pendingOrders.length), accent: pendingOrders.length > 0 },
+    { label: 'In Queue', value: String(pendingOrders.length), accent: pendingOrders.length > 0 },
     { label: 'Accepted Orders', value: String(acceptedOrders.length) },
     { label: 'Completed Orders', value: String(completedOrders.length) },
     { label: 'Total Products', value: String(products.length) },
@@ -99,7 +99,7 @@ export function AdminOverview({
           </h2>
           <button
             type="button"
-            onClick={() => onGoToOrders('PENDING')}
+            onClick={() => onGoToOrders('ACCEPTED')}
             className="text-xs font-medium text-[#0F5132] hover:underline"
           >
             Manage Orders →

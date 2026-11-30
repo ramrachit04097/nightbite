@@ -20,7 +20,6 @@ import {
 } from 'lucide-react';
 import { getSupabase } from '../../lib/supabase';
 import {
-  acceptOrderAdmin,
   cancelOrderAdmin,
   confirmCollectionAdmin,
   createProductAdmin,
@@ -34,7 +33,6 @@ import {
   fetchStoreStatus,
   fetchTotalRevenueAdmin,
   getServerStatus,
-  rejectOrderAdmin,
   resetRevenueAdmin,
   setPickupLocationAdmin,
   setStoreStatusAdmin,
@@ -143,11 +141,13 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
         knownOrderIdsRef.current = new Set(ordersData.map((o) => o.id));
       } else {
         const prevIds = knownOrderIdsRef.current;
-        const hasNewPendingOrder = ordersData.some(
-          (o) => !prevIds.has(o.id) && o.status === OrderStatus.PENDING,
+        const hasNewOrder = ordersData.some(
+          (o) =>
+            !prevIds.has(o.id) &&
+            (o.status === OrderStatus.ACCEPTED || o.status === OrderStatus.PENDING),
         );
         knownOrderIdsRef.current = new Set(ordersData.map((o) => o.id));
-        if (hasNewPendingOrder) {
+        if (hasNewOrder) {
           playNewOrderAdminPing();
         }
       }
@@ -399,7 +399,9 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
     { id: 'customers', label: 'Customers', Icon: Users },
   ];
 
-  const pendingCount = orders.filter((o) => o.status === 'PENDING').length;
+  const pendingCount = orders.filter(
+    (o) => o.status === OrderStatus.ACCEPTED || o.status === OrderStatus.PENDING,
+  ).length;
 
   return (
     <div className="min-h-screen bg-neutral-50 flex flex-col md:flex-row">
@@ -710,14 +712,6 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                   activeTab={orderTab}
                   serverOffsetMs={serverOffsetMs}
                   onTabChange={setOrderTab}
-                  onAcceptOrder={async (orderId) => {
-                    await acceptOrderAdmin(orderId);
-                    await loadOrdersAndProducts();
-                  }}
-                  onRejectOrder={async (orderId) => {
-                    await rejectOrderAdmin(orderId);
-                    await loadOrdersAndProducts();
-                  }}
                   onConfirmCollection={async (orderId) => {
                     await confirmCollectionAdmin(orderId);
                     await loadOrdersAndProducts();

@@ -6,15 +6,20 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { ProductImage } from '../ProductImage';
 import { StatusLabel } from '../StatusLabel';
 
-export type AdminOrderTab = 'ALL' | 'PENDING' | 'ACCEPTED' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED';
+export type AdminOrderTab =
+  | 'ALL'
+  | 'ACCEPTED'
+  | 'PENDING'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'EXPIRED'
+  | 'REJECTED';
 
 interface AdminOrdersPanelProps {
   orders: Order[];
   activeTab: AdminOrderTab;
   serverOffsetMs: number;
   onTabChange: (tab: AdminOrderTab) => void;
-  onAcceptOrder: (orderId: string) => Promise<void>;
-  onRejectOrder: (orderId: string) => Promise<void>;
   onConfirmCollection: (orderId: string) => Promise<void>;
   onCancelOrder: (orderId: string) => Promise<void>;
   onDeleteOrders: (orderIds: string[]) => Promise<void>;
@@ -22,11 +27,12 @@ interface AdminOrdersPanelProps {
 
 const ORDER_TABS: { id: AdminOrderTab; label: string }[] = [
   { id: 'ALL', label: 'All Orders' },
-  { id: 'PENDING', label: 'Pending' },
   { id: 'ACCEPTED', label: 'Accepted' },
+  { id: 'PENDING', label: 'In Queue' },
   { id: 'COMPLETED', label: 'Completed' },
   { id: 'CANCELLED', label: 'Cancelled' },
   { id: 'EXPIRED', label: 'Expired' },
+  { id: 'REJECTED', label: 'Rejected' },
 ];
 
 const HISTORY_STATUSES = new Set<OrderStatus>([
@@ -37,8 +43,6 @@ const HISTORY_STATUSES = new Set<OrderStatus>([
 ]);
 
 type PendingAction =
-  | { type: 'accept'; order: Order }
-  | { type: 'reject'; order: Order }
   | { type: 'collect'; order: Order }
   | { type: 'cancel'; order: Order }
   | { type: 'delete'; orderIds: string[]; label: string };
@@ -48,8 +52,6 @@ export function AdminOrdersPanel({
   activeTab,
   serverOffsetMs,
   onTabChange,
-  onAcceptOrder,
-  onRejectOrder,
   onConfirmCollection,
   onCancelOrder,
   onDeleteOrders,
@@ -91,6 +93,15 @@ export function AdminOrdersPanel({
     return o.status === activeTab;
   });
 
+  const queuePositionMap = new Map<string, number>();
+  orders
+    .filter((o) => o.status === OrderStatus.PENDING)
+    .sort((a, b) => {
+      const diff = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      return diff !== 0 ? diff : a.id.localeCompare(b.id);
+    })
+    .forEach((o, idx) => queuePositionMap.set(o.id, idx + 1));
+
   const filteredIds = filteredOrders.map((o) => o.id);
   const selectedInTabCount = filteredIds.filter((id) => selectedIds.has(id)).length;
   const allInTabSelected =
@@ -128,11 +139,7 @@ export function AdminOrdersPanel({
     setActionError(null);
     setProcessing(true);
     try {
-      if (pendingAction.type === 'accept') {
-        await onAcceptOrder(pendingAction.order.id);
-      } else if (pendingAction.type === 'reject') {
-        await onRejectOrder(pendingAction.order.id);
-      } else if (pendingAction.type === 'collect') {
+      if (pendingAction.type === 'collect') {
         await onConfirmCollection(pendingAction.order.id);
       } else if (pendingAction.type === 'cancel') {
         await onCancelOrder(pendingAction.order.id);
@@ -156,27 +163,11 @@ export function AdminOrdersPanel({
   const dialogConfig = (() => {
     if (!pendingAction) return null;
     switch (pendingAction.type) {
-      case 'accept':
-        return {
-          title: `Accept Order #${pendingAction.order.order_number}?`,
-          description:
-            'This will reserve the requested inventory atomically and start the 15-minute hostel room collection timer.',
-          confirmLabel: 'ACCEPT ORDER',
-          tone: 'primary' as const,
-        };
-      case 'reject':
-        return {
-          title: `Reject Order #${pendingAction.order.order_number}?`,
-          description:
-            'The order will be marked REJECTED without reserving stock. The customer will still not be able to place another order tonight.',
-          confirmLabel: 'REJECT ORDER',
-          tone: 'danger' as const,
-        };
       case 'collect':
         return {
           title: `Confirm Collection for #${pendingAction.order.order_number}?`,
           description:
-            'Confirm that the student has collected the snacks. Reserved inventory will be permanently deducted and the order marked COMPLETED.',
+            'Confirm that the student has collected the snacks. Reserved inventory will be permanently deducted, the order marked COMPLETED, and any queued orders waiting on exhausted items will automatically release.',
           confirmLabel: 'CONFIRM COLLECTION',
           tone: 'primary' as const,
         };
@@ -184,7 +175,9 @@ export function AdminOrdersPanel({
         return {
           title: `Cancel Order #${pendingAction.order.order_number}?`,
           description:
-            'Reserved inventory for this accepted order will be released back to available stock.',
+            pendingAction.order.status === OrderStatus.PENDING
+              ? 'This queued order will be cancelled and removed from the queue.'
+              : 'Reserved inventory for this accepted order will be released and any queued orders waiting for these items will automatically advance.',
           confirmLabel: 'CANCEL ORDER',
           tone: 'danger' as const,
         };
@@ -355,11 +348,16 @@ export function AdminOrdersPanel({
                       className="mt-1 h-4 w-4 rounded border-neutral-300 accent-[#0F5132]"
                     />
                     <div>
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-2.5">
                         <span className="font-mono text-sm font-bold text-neutral-900">
                           #{order.order_number}
                         </span>
                         <StatusLabel status={order.status} />
+                        {order.status === OrderStatus.PENDING && queuePositionMap.get(order.id) && (
+                          <span className="rounded bg-amber-100 px-2 py-0.5 font-display text-[11px] font-bold text-amber-900">
+                            Queue #{queuePositionMap.get(order.id)}
+                          </span>
+                        )}
                       </div>
                       <p className="mt-1 font-mono text-[11px] text-neutral-500">
                         Customer: {order.user_id}
@@ -415,26 +413,22 @@ export function AdminOrdersPanel({
                         Remaining: {countdown.label}
                       </span>
                     )}
+                    {order.status === OrderStatus.REJECTED && order.rejection_reason && (
+                      <span className="font-medium text-red-700">
+                        {order.rejection_reason}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
                     {order.status === OrderStatus.PENDING && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setPendingAction({ type: 'reject', order })}
-                          className="min-h-[36px] rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
-                        >
-                          REJECT ORDER
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPendingAction({ type: 'accept', order })}
-                          className="min-h-[36px] rounded-md bg-[#0F5132] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B3D26]"
-                        >
-                          ACCEPT ORDER
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        onClick={() => setPendingAction({ type: 'cancel', order })}
+                        className="min-h-[36px] rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                      >
+                        CANCEL ORDER
+                      </button>
                     )}
 
                     {order.status === OrderStatus.ACCEPTED && (
@@ -566,6 +560,12 @@ export function AdminOrdersPanel({
                 <div>
                   <dt className="text-neutral-500">Expired At</dt>
                   <dd className="mt-0.5 text-neutral-900">{formatISTDateTime(detailOrder.expired_at)}</dd>
+                </div>
+              )}
+              {detailOrder.rejection_reason && (
+                <div className="col-span-2">
+                  <dt className="text-neutral-500">Rejection Reason</dt>
+                  <dd className="mt-0.5 font-medium text-red-700">{detailOrder.rejection_reason}</dd>
                 </div>
               )}
             </dl>
