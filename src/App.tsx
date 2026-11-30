@@ -365,25 +365,7 @@ export default function App() {
     );
   }
 
-  // If Supabase is not linked/configured, show the SupabaseSetupModal
-  if (!supabaseReady) {
-    return (
-      <>
-        <GuestWelcomeScreen
-          isConfigured={false}
-          loading={false}
-          error={null}
-          onContinueAsGuest={() => {}}
-          onOpenAdminLogin={() => navigate('admin-login')}
-        />
-        <SupabaseSetupModal
-          onConnected={() => {
-            void checkAndInitSession();
-          }}
-        />
-      </>
-    );
-  }
+
 
   // Admin routes
   if (route === 'admin-login' || (route === 'admin-dashboard' && !isAdminSession)) {

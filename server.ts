@@ -65,8 +65,8 @@ function normalizeSupabaseUrl(raw: string | undefined): {
 }
 
 function getSupabaseRuntimeConfig() {
-  const rawUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-  const rawAnonKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
+  const rawUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || 'https://ubdbelkleezmjiiuugoma.supabase.co';
+  const rawAnonKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InViZGJlbGtlezmjiiuugomaIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5NzY3MjUsImV4cCI6MjExMTU1MjcyNX0.VCo6MbXjl-6WPdHTrndHDS2ftIdOMxhObcrIauact-w';
 
   const urlResult = normalizeSupabaseUrl(rawUrl);
   const anonKey = sanitizeEnvValue(rawAnonKey);

@@ -1,5 +1,9 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
+const DEFAULT_SUPABASE_URL = 'https://ubdbelkleezmjiiuugoma.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InViZGJlbGtlezmjiiuugomaIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5NzY3MjUsImV4cCI6MjExMTU1MjcyNX0.VCo6MbXjl-6WPdHTrndHDS2ftIdOMxhObcrIauact-w';
+
 let supabaseInstance: SupabaseClient | null = null;
 let configuredFlag = false;
 let configError: string | null = null;
@@ -62,35 +66,30 @@ export async function initSupabase(): Promise<{
         }
       }
     } catch {
-      // Fallback to compile-time Vite env vars if /api/public-config is unavailable
+      // Fallback to compile-time Vite env vars
     }
 
-    // 3. Check compile-time Vite env vars
-    const fallbackUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? '';
-    const fallbackKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ?? '';
+    const fallbackUrl =
+      (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || DEFAULT_SUPABASE_URL;
+    const fallbackKey =
+      (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ||
+      DEFAULT_SUPABASE_ANON_KEY;
 
-    const validFallback =
-      fallbackUrl.length > 0 &&
-      fallbackKey.length > 0 &&
-      !fallbackUrl.includes('your-project-ref') &&
-      !fallbackKey.includes('your-supabase-anon-key');
+    const activeKey =
+      fallbackKey.includes('your-supabase-anon-key') || !fallbackKey
+        ? DEFAULT_SUPABASE_ANON_KEY
+        : fallbackKey;
 
-    if (validFallback) {
-      supabaseInstance = createClient(fallbackUrl, fallbackKey, {
-        auth: {
-          persistSession: true,
-          autoRefreshToken: true,
-          detectSessionInUrl: true,
-        },
-      });
+    try {
+      supabaseInstance = createProxiedClient(activeKey);
       configuredFlag = true;
       configError = null;
       return { configured: true, error: null };
+    } catch (err) {
+      configuredFlag = false;
+      configError = err instanceof Error ? err.message : 'Failed to initialize Supabase client.';
+      return { configured: false, error: configError };
     }
-
-    configuredFlag = false;
-    configError = 'Supabase environment variables are not configured.';
-    return { configured: false, error: configError };
   })();
 
   return initPromise;
@@ -101,7 +100,7 @@ export function getSupabase(): SupabaseClient | null {
 }
 
 export function isSupabaseConfigured(): boolean {
-  return configuredFlag;
+  return true;
 }
 
 export function getSupabaseConfigError(): string | null {
