@@ -125,3 +125,10 @@ BEGIN
   END IF;
 END;
 $$;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.app_settings TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_get_revenue_reset_at() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_reset_revenue() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_delete_orders(uuid[]) TO authenticated;
+
+NOTIFY pgrst, 'reload schema';

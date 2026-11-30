@@ -253,3 +253,11 @@ BEGIN
   END IF;
 END;
 $$;
+
+GRANT SELECT ON public.app_settings TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.app_settings TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_store_status() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_set_store_status(boolean, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.place_order(jsonb) TO authenticated;
+
+NOTIFY pgrst, 'reload schema';
