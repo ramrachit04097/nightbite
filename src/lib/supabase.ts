@@ -16,6 +16,13 @@ function createProxiedClient(anonKey: string): SupabaseClient {
   });
 }
 
+export function resetSupabaseInit() {
+  initPromise = null;
+  supabaseInstance = null;
+  configuredFlag = false;
+  configError = null;
+}
+
 export async function initSupabase(): Promise<{
   configured: boolean;
   error: string | null;
@@ -23,6 +30,21 @@ export async function initSupabase(): Promise<{
   if (initPromise) return initPromise;
 
   initPromise = (async () => {
+    // 1. Check local storage runtime override
+    try {
+      const localUrl = window.localStorage.getItem('nightbite_supabase_url');
+      const localKey = window.localStorage.getItem('nightbite_supabase_key');
+      if (localUrl && localKey) {
+        supabaseInstance = createProxiedClient(localKey);
+        configuredFlag = true;
+        configError = null;
+        return { configured: true, error: null };
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+
+    // 2. Check server-side public-config API
     try {
       const res = await fetch('/api/public-config', { cache: 'no-store' });
       if (res.ok) {
@@ -38,15 +60,12 @@ export async function initSupabase(): Promise<{
           configError = null;
           return { configured: true, error: null };
         }
-
-        configuredFlag = false;
-        configError = data.error || 'Supabase environment variables are not configured.';
-        return { configured: false, error: configError };
       }
     } catch {
       // Fallback to compile-time Vite env vars if /api/public-config is unavailable
     }
 
+    // 3. Check compile-time Vite env vars
     const fallbackUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? '';
     const fallbackKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ?? '';
 

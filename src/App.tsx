@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { getSupabase, initSupabase } from './lib/supabase';
+import { getSupabase, initSupabase, resetSupabaseInit } from './lib/supabase';
 import {
   checkIsAdmin,
   ensureCustomerProfile,
@@ -24,6 +24,7 @@ import { CartAndCheckout } from './components/customer/CartAndCheckout';
 import { CustomerMarketplace } from './components/customer/CustomerMarketplace';
 import { CustomerOrders } from './components/customer/CustomerOrders';
 import { GuestWelcomeScreen } from './components/customer/GuestWelcomeScreen';
+import { SupabaseSetupModal } from './components/SupabaseSetupModal';
 
 type AppRoute = 'customer' | 'admin-login' | 'admin-dashboard';
 
@@ -130,22 +131,47 @@ export default function App() {
     }
   }, []);
 
+  const checkAndInitSession = useCallback(async () => {
+    try {
+      const cfg = await initSupabase();
+      setSupabaseReady(cfg.configured);
+
+      const client = getSupabase();
+      if (!cfg.configured || !client) {
+        setBooting(false);
+        return;
+      }
+
+      const { data } = await client.auth.getSession();
+      const sessionUser = data.session?.user;
+      if (sessionUser) {
+        const isAdmin = await checkIsAdmin();
+        setIsAdminSession(isAdmin);
+
+        if (!isAdmin) {
+          await ensureCustomerProfile();
+          setCustomerUserId(sessionUser.id);
+          await loadCustomerData(sessionUser.id);
+        }
+      }
+    } catch {
+      // Ignore startup errors
+    } finally {
+      setBooting(false);
+    }
+  }, [loadCustomerData]);
+
   // Initialize runtime Supabase config & Auth session on boot
   useEffect(() => {
     let mounted = true;
     let unsubscribe: (() => void) | undefined;
 
-    const initSession = async () => {
-      try {
-        const cfg = await initSupabase();
-        if (!mounted) return;
-        setSupabaseReady(cfg.configured);
+    const runBoot = async () => {
+      await checkAndInitSession();
+      if (!mounted) return;
 
-        const client = getSupabase();
-        if (!cfg.configured || !client) {
-          return;
-        }
-
+      const client = getSupabase();
+      if (client) {
         const { data: authSub } = client.auth.onAuthStateChange((_event, session) => {
           if (!mounted) return;
           if (!session?.user) {
@@ -157,35 +183,16 @@ export default function App() {
           }
         });
         unsubscribe = () => authSub.subscription.unsubscribe();
-
-        const { data } = await client.auth.getSession();
-        const sessionUser = data.session?.user;
-        if (sessionUser && mounted) {
-          const isAdmin = await checkIsAdmin();
-          if (!mounted) return;
-          setIsAdminSession(isAdmin);
-
-          if (!isAdmin) {
-            await ensureCustomerProfile();
-            if (!mounted) return;
-            setCustomerUserId(sessionUser.id);
-            await loadCustomerData(sessionUser.id);
-          }
-        }
-      } catch {
-        // Leave user at welcome screen if session restoration fails
-      } finally {
-        if (mounted) setBooting(false);
       }
     };
 
-    void initSession();
+    void runBoot();
 
     return () => {
       mounted = false;
       unsubscribe?.();
     };
-  }, [loadCustomerData]);
+  }, [checkAndInitSession]);
 
   // Customer Supabase Realtime subscriptions
   useEffect(() => {
@@ -355,6 +362,26 @@ export default function App() {
       <div className="min-h-screen bg-white flex items-center justify-center">
         <Loader2 className="w-6 h-6 animate-spin text-[#0F5132]" aria-label="Loading NightBite" />
       </div>
+    );
+  }
+
+  // If Supabase is not linked/configured, show the SupabaseSetupModal
+  if (!supabaseReady) {
+    return (
+      <>
+        <GuestWelcomeScreen
+          isConfigured={false}
+          loading={false}
+          error={null}
+          onContinueAsGuest={() => {}}
+          onOpenAdminLogin={() => navigate('admin-login')}
+        />
+        <SupabaseSetupModal
+          onConnected={() => {
+            void checkAndInitSession();
+          }}
+        />
+      </>
     );
   }
 
