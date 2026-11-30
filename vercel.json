@@ -1,11 +1,35 @@
 {
+  "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/manifest.webmanifest",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/manifest+json; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
       "source": "/sb/(.*)",
       "destination": "https://ubdbelkeezmjiiiugoma.supabase.co/$1"
     },
     {
-      "source": "/((?!sb/|api/|assets/).*)",
+      "source": "/((?!sb/|api/|assets/|manifest\\.webmanifest$|sw\\.js$|registerSW\\.js$|workbox-.*\\.js$|.*\\.(?:png|svg|ico|webp|jpg|jpeg|css|js|json|woff2?)$).*)",
       "destination": "/index.html"
     }
   ]

@@ -1,6 +1,7 @@
 import { AlertCircle, Loader2, Moon } from 'lucide-react';
 import type { StoreStatus } from '../../types/database';
 import { NightBiteLogo } from '../NightBiteLogo';
+import { PWAInstallButton } from '../PWAInstallButton';
 
 interface GuestWelcomeScreenProps {
   isConfigured: boolean;
@@ -92,6 +93,8 @@ export function GuestWelcomeScreen({
               <span>CONTINUE AS GUEST</span>
             )}
           </button>
+
+          <PWAInstallButton />
         </div>
       </main>
 

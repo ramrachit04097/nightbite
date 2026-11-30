@@ -3,6 +3,7 @@ import type { Product } from '../../types/database';
 import { formatINR, getAvailableStock } from '../../utils/format';
 import { NightBiteLogo } from '../NightBiteLogo';
 import { ProductImage } from '../ProductImage';
+import { PWAInstallButton } from '../PWAInstallButton';
 
 interface CustomerMarketplaceProps {
   products: Product[];
@@ -51,6 +52,8 @@ export function CustomerMarketplace({
           </div>
 
           <div className="flex items-center gap-2">
+            <PWAInstallButton compact />
+
             {/* User Profile Badge (No Logout button) */}
             <div className="flex items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-xs text-neutral-700">
               <div className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0F5132] text-white">

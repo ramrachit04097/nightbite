@@ -33,6 +33,7 @@ import { CustomerMarketplace } from './components/customer/CustomerMarketplace';
 import { CustomerOrders } from './components/customer/CustomerOrders';
 import { GuestWelcomeScreen } from './components/customer/GuestWelcomeScreen';
 import { StoreClosedView } from './components/customer/StoreClosedView';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 type AppRoute = 'customer' | 'admin-login' | 'admin-dashboard';
 
@@ -507,34 +508,43 @@ export default function App() {
   // Admin routes
   if (route === 'admin-login' || (route === 'admin-dashboard' && !isAdminSession)) {
     return (
-      <AdminLoginScreen
-        isConfigured={supabaseReady}
-        onLogin={handleAdminLogin}
-        onBackToStore={() => navigate('customer')}
-      />
+      <>
+        <AdminLoginScreen
+          isConfigured={supabaseReady}
+          onLogin={handleAdminLogin}
+          onBackToStore={() => navigate('customer')}
+        />
+        <OfflineIndicator />
+      </>
     );
   }
 
   if (route === 'admin-dashboard' && isAdminSession) {
     return (
-      <AdminDashboard
-        onSignOut={handleAdminSignOut}
-        onGoToStore={() => void handleAdminSignOut()}
-      />
+      <>
+        <AdminDashboard
+          onSignOut={handleAdminSignOut}
+          onGoToStore={() => void handleAdminSignOut()}
+        />
+        <OfflineIndicator />
+      </>
     );
   }
 
   // Customer Guest Welcome Screen when no customer session is active
   if (!customerUserId) {
     return (
-      <GuestWelcomeScreen
-        isConfigured={supabaseReady}
-        loading={guestLoading}
-        error={guestError}
-        storeStatus={storeStatus}
-        onContinueAsGuest={handleContinueAsGuest}
-        onOpenAdminLogin={() => navigate('admin-login')}
-      />
+      <>
+        <GuestWelcomeScreen
+          isConfigured={supabaseReady}
+          loading={guestLoading}
+          error={guestError}
+          storeStatus={storeStatus}
+          onContinueAsGuest={handleContinueAsGuest}
+          onOpenAdminLogin={() => navigate('admin-login')}
+        />
+        <OfflineIndicator />
+      </>
     );
   }
 
@@ -614,6 +624,7 @@ export default function App() {
         hasActiveOrder={hasActiveOrder}
         onSelectTab={setActiveTab}
       />
+      <OfflineIndicator />
     </>
   );
 }
