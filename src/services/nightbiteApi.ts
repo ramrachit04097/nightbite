@@ -8,7 +8,7 @@ import type {
   ServerStatus,
   StoreStatus,
 } from '../types/database';
-import { toCanonicalStorageUrl } from '../utils/format';
+import { sortProductsByAvailability, toCanonicalStorageUrl } from '../utils/format';
 
 function requireSupabase() {
   const client = getSupabase();
@@ -249,7 +249,7 @@ export async function fetchActiveProducts(): Promise<Product[]> {
     .order('name', { ascending: true });
 
   if (error) throw new Error(error.message);
-  return (data ?? []) as Product[];
+  return sortProductsByAvailability((data ?? []) as Product[]);
 }
 
 export async function fetchAllProductsAdmin(): Promise<Product[]> {

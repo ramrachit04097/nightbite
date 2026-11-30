@@ -1,6 +1,11 @@
 import { MapPin, Minus, Plus, Search, ShoppingBag, User, X } from 'lucide-react';
 import type { Product } from '../../types/database';
-import { formatINR, getAvailableStock, MIN_CART_ITEMS } from '../../utils/format';
+import {
+  formatINR,
+  getAvailableStock,
+  MIN_CART_ITEMS,
+  sortProductsByAvailability,
+} from '../../utils/format';
 import { NightBiteLogo } from '../NightBiteLogo';
 import { ProductImage } from '../ProductImage';
 import { PWAInstallButton } from '../PWAInstallButton';
@@ -36,9 +41,16 @@ export function CustomerMarketplace({
   onOpenCart,
 }: CustomerMarketplaceProps) {
   const normalizedQuery = searchQuery.trim().toLowerCase();
+  const sortedProducts = sortProductsByAvailability(products);
   const filteredProducts = normalizedQuery
-    ? products.filter((p) => p.name.toLowerCase().includes(normalizedQuery))
-    : products;
+    ? sortedProducts.filter((p) => p.name.toLowerCase().includes(normalizedQuery))
+    : sortedProducts;
+  const availableProducts = filteredProducts.filter(
+    (p) => getAvailableStock(p.total_stock, p.reserved_stock) > 0,
+  );
+  const soldOutProducts = filteredProducts.filter(
+    (p) => getAvailableStock(p.total_stock, p.reserved_stock) <= 0,
+  );
 
   const shortId = customerUserId ? customerUserId.slice(0, 8) : 'guest';
 
@@ -159,96 +171,142 @@ export function CustomerMarketplace({
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 sm:gap-4">
-              {filteredProducts.map((product) => {
-                const available = getAvailableStock(product.total_stock, product.reserved_stock);
-                const qty = cartQuantities[product.id] ?? 0;
-                const isOutOfStock = available <= 0;
-                const maxAllowed = Math.min(MAX_PER_PRODUCT, available);
-                const canIncrement = qty < maxAllowed;
+            <div className="space-y-6">
+              {availableProducts.length > 0 && (
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 sm:gap-4">
+                  {availableProducts.map((product) => {
+                    const available = getAvailableStock(product.total_stock, product.reserved_stock);
+                    const qty = cartQuantities[product.id] ?? 0;
+                    const maxAllowed = Math.min(MAX_PER_PRODUCT, available);
+                    const canIncrement = qty < maxAllowed;
 
-                return (
-                  <article
-                    key={product.id}
-                    className="flex flex-col justify-between rounded-lg border border-neutral-200 bg-white p-2.5 shadow-xs"
-                  >
-                    <div>
-                      <div className="relative overflow-hidden rounded-md bg-neutral-50 border border-neutral-100">
-                        <ProductImage
-                          src={product.image_url}
-                          alt={product.name}
-                          className={`aspect-[4/3] w-full ${isOutOfStock ? 'opacity-50' : ''}`}
-                        />
-                      </div>
+                    return (
+                      <article
+                        key={product.id}
+                        className="flex flex-col justify-between rounded-lg border border-neutral-200 bg-white p-2.5 shadow-xs"
+                      >
+                        <div>
+                          <div className="relative overflow-hidden rounded-md bg-neutral-50 border border-neutral-100">
+                            <ProductImage
+                              src={product.image_url}
+                              alt={product.name}
+                              className="aspect-[4/3] w-full"
+                            />
+                          </div>
 
-                      <h2 className="mt-2 text-xs font-semibold leading-snug text-neutral-900 line-clamp-2 min-h-[2.2rem]">
-                        {product.name}
-                      </h2>
-                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
-                        <span className="text-neutral-500">{product.pack_size}</span>
-                        <span
-                          className={`font-display text-xs font-semibold tabular-nums tracking-tight ${
-                            isOutOfStock
-                              ? 'text-neutral-400'
-                              : available <= 5
-                                ? 'text-amber-700'
-                                : 'text-[#0F5132]'
-                          }`}
-                        >
-                          {available > 0 ? `${available} left` : 'Sold out'}
-                        </span>
-                      </div>
-                    </div>
+                          <h2 className="mt-2 text-xs font-semibold leading-snug text-neutral-900 line-clamp-2 min-h-[2.2rem]">
+                            {product.name}
+                          </h2>
+                          <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-neutral-500">{product.pack_size}</span>
+                            <span
+                              className={`font-display text-xs font-semibold tabular-nums tracking-tight ${
+                                available <= 5 ? 'text-amber-700' : 'text-[#0F5132]'
+                              }`}
+                            >
+                              {available} left
+                            </span>
+                          </div>
+                        </div>
 
-                    <div className="mt-2.5 flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-semibold tabular-nums text-neutral-900">
-                        {formatINR(product.selling_price)}
-                      </span>
-
-                      {isOutOfStock ? (
-                        <button
-                          type="button"
-                          disabled
-                          className="h-8 rounded-md border border-neutral-200 bg-neutral-100 px-2 text-[10px] font-semibold tracking-wide text-neutral-500 cursor-not-allowed whitespace-nowrap"
-                        >
-                          OUT OF STOCK
-                        </button>
-                      ) : qty === 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => onIncrementItem(product)}
-                          className="h-8 min-w-[60px] rounded-md border border-[#0F5132] bg-white px-2.5 text-xs font-semibold tracking-wide text-[#0F5132] transition-colors hover:bg-[#0F5132] hover:text-white active:scale-[0.98]"
-                        >
-                          ADD
-                        </button>
-                      ) : (
-                        <div className="inline-flex h-8 items-center rounded-md bg-[#0F5132] text-white">
-                          <button
-                            type="button"
-                            onClick={() => onDecrementItem(product.id)}
-                            aria-label={`Decrease quantity of ${product.name}`}
-                            className="flex h-8 w-7 items-center justify-center rounded-l-md hover:bg-[#0B3D26]"
-                          >
-                            <Minus className="w-3.5 h-3.5" />
-                          </button>
-                          <span className="min-w-[22px] text-center font-display text-[13px] font-bold tabular-nums tracking-tight">
-                            {qty}
+                        <div className="mt-2.5 flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-semibold tabular-nums text-neutral-900">
+                            {formatINR(product.selling_price)}
                           </span>
+
+                          {qty === 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => onIncrementItem(product)}
+                              className="h-8 min-w-[60px] rounded-md border border-[#0F5132] bg-white px-2.5 text-xs font-semibold tracking-wide text-[#0F5132] transition-colors hover:bg-[#0F5132] hover:text-white active:scale-[0.98]"
+                            >
+                              ADD
+                            </button>
+                          ) : (
+                            <div className="inline-flex h-8 items-center rounded-md bg-[#0F5132] text-white">
+                              <button
+                                type="button"
+                                onClick={() => onDecrementItem(product.id)}
+                                aria-label={`Decrease quantity of ${product.name}`}
+                                className="flex h-8 w-7 items-center justify-center rounded-l-md hover:bg-[#0B3D26]"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="min-w-[22px] text-center font-display text-[13px] font-bold tabular-nums tracking-tight">
+                                {qty}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={!canIncrement}
+                                onClick={() => onIncrementItem(product)}
+                                aria-label={`Increase quantity of ${product.name}`}
+                                className="flex h-8 w-7 items-center justify-center rounded-r-md hover:bg-[#0B3D26] disabled:opacity-40 disabled:cursor-not-allowed"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+
+              {soldOutProducts.length > 0 && (
+                <div className="space-y-2.5">
+                  {availableProducts.length > 0 && (
+                    <div className="flex items-center gap-3 pt-1">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+                        Sold Out ({soldOutProducts.length})
+                      </span>
+                      <div className="h-px flex-1 bg-neutral-200" />
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 sm:gap-4">
+                    {soldOutProducts.map((product) => (
+                      <article
+                        key={product.id}
+                        className="flex flex-col justify-between rounded-lg border border-neutral-200 bg-neutral-50/60 p-2.5"
+                      >
+                        <div>
+                          <div className="relative overflow-hidden rounded-md bg-neutral-50 border border-neutral-100">
+                            <ProductImage
+                              src={product.image_url}
+                              alt={product.name}
+                              className="aspect-[4/3] w-full opacity-50"
+                            />
+                          </div>
+
+                          <h2 className="mt-2 text-xs font-semibold leading-snug text-neutral-600 line-clamp-2 min-h-[2.2rem]">
+                            {product.name}
+                          </h2>
+                          <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-neutral-400">{product.pack_size}</span>
+                            <span className="font-display text-xs font-semibold tabular-nums tracking-tight text-neutral-400">
+                              Sold out
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="mt-2.5 flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-semibold tabular-nums text-neutral-500">
+                            {formatINR(product.selling_price)}
+                          </span>
+
                           <button
                             type="button"
-                            disabled={!canIncrement}
-                            onClick={() => onIncrementItem(product)}
-                            aria-label={`Increase quantity of ${product.name}`}
-                            className="flex h-8 w-7 items-center justify-center rounded-r-md hover:bg-[#0B3D26] disabled:opacity-40 disabled:cursor-not-allowed"
+                            disabled
+                            className="h-8 rounded-md border border-neutral-200 bg-neutral-100 px-2 text-[10px] font-semibold tracking-wide text-neutral-500 cursor-not-allowed whitespace-nowrap"
                           >
-                            <Plus className="w-3.5 h-3.5" />
+                            OUT OF STOCK
                           </button>
                         </div>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>

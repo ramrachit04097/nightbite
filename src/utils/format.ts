@@ -72,6 +72,19 @@ export function getAvailableStock(totalStock: number, reservedStock: number): nu
   return Math.max(0, (totalStock ?? 0) - (reservedStock ?? 0));
 }
 
+export function sortProductsByAvailability<
+  T extends { name: string; total_stock: number; reserved_stock: number },
+>(products: T[]): T[] {
+  return [...products].sort((a, b) => {
+    const aAvailable = getAvailableStock(a.total_stock, a.reserved_stock) > 0;
+    const bAvailable = getAvailableStock(b.total_stock, b.reserved_stock) > 0;
+    if (aAvailable !== bAvailable) {
+      return aAvailable ? -1 : 1;
+    }
+    return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+  });
+}
+
 export function sanitizeImageUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   const trimmed = url.trim();
