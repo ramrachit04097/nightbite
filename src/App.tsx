@@ -899,8 +899,6 @@ export default function App() {
           cartQuantities={cartQuantities}
           totalCartItems={totalCartItems}
           customerUserId={customerUserId}
-          closeAt={storeStatus.close_at}
-          serverNowMs={Date.now() + serverOffsetMs}
           onSignOut={handleAdminSignOut}
           onIncrementItem={handleIncrementCart}
           onDecrementItem={handleDecrementCart}
