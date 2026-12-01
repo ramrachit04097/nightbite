@@ -1,4 +1,5 @@
-import { Minus, Plus, Search, ShoppingBag, User, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ChevronRight, Minus, Plus, Search, ShoppingBag, User, X } from 'lucide-react';
 import { getStoreConfig, type Product, type StoreId } from '../../types/database';
 import { evaluateCartCombos } from '../../utils/combo';
 import {
@@ -10,6 +11,7 @@ import { NightBiteLogo } from '../NightBiteLogo';
 import { ProductImage } from '../ProductImage';
 import { PWAInstallButton } from '../PWAInstallButton';
 import { StoreSelector } from '../StoreSelector';
+import { ComboOfferSheet } from './ComboOfferSheet';
 
 interface CustomerMarketplaceProps {
   selectedStore: StoreId;
@@ -62,6 +64,34 @@ export function CustomerMarketplace({
     (p) => getAvailableStock(p.total_stock, p.reserved_stock) <= 0,
   );
   const comboEval = evaluateCartCombos(products, cartQuantities, comboOptInIds);
+  const [activeComboSheetProductId, setActiveComboSheetProductId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveComboSheetProductId(null);
+  }, [selectedStore]);
+
+  const activeSheetProduct = activeComboSheetProductId
+    ? products.find((p) => p.id === activeComboSheetProductId) ?? null
+    : null;
+  const activeSheetOffers =
+    activeSheetProduct && (cartQuantities[activeSheetProduct.id] ?? 0) > 0
+      ? (comboEval.offersByQualifyingProductId[activeSheetProduct.id] ?? [])
+      : [];
+
+  const handleAddProductWithComboPrompt = (product: Product) => {
+    const prevQty = cartQuantities[product.id] ?? 0;
+    onIncrementItem(product);
+
+    if (prevQty === 0) {
+      const nextQuantities = { ...cartQuantities, [product.id]: 1 };
+      const nextOptIns = { ...comboOptInIds, [product.id]: false };
+      const nextEval = evaluateCartCombos(products, nextQuantities, nextOptIns);
+      const unlockedForProduct = nextEval.offersByQualifyingProductId[product.id] ?? [];
+      if (unlockedForProduct.length > 0) {
+        setActiveComboSheetProductId(product.id);
+      }
+    }
+  };
 
   const shortId = customerUserId ? customerUserId.slice(0, 8) : 'guest';
 
@@ -200,11 +230,7 @@ export function CustomerMarketplace({
                     return (
                       <article
                         key={product.id}
-                        className={`flex flex-col justify-between rounded-lg border bg-white p-2.5 shadow-xs transition-all duration-200 ${
-                          productOffers.length > 0
-                            ? 'border-emerald-200'
-                            : 'border-neutral-200'
-                        }`}
+                        className="flex flex-col justify-between rounded-lg border border-neutral-200 bg-white p-2.5 shadow-xs"
                       >
                         <div>
                           <div className="relative overflow-hidden rounded-md bg-neutral-50 border border-neutral-100">
@@ -230,135 +256,60 @@ export function CustomerMarketplace({
                           </div>
                         </div>
 
-                        <div className="mt-2.5 flex items-center justify-between gap-2">
-                          <span className="font-mono text-xs font-semibold tabular-nums text-neutral-900">
-                            {formatINR(product.selling_price)}
-                          </span>
+                        <div>
+                          <div className="mt-2.5 flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-semibold tabular-nums text-neutral-900">
+                              {formatINR(product.selling_price)}
+                            </span>
 
-                          {qty === 0 ? (
+                            {qty === 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => handleAddProductWithComboPrompt(product)}
+                                className="h-8 min-w-[60px] rounded-md border border-[#0F5132] bg-white px-2.5 text-xs font-semibold tracking-wide text-[#0F5132] transition-colors hover:bg-[#0F5132] hover:text-white active:scale-[0.98]"
+                              >
+                                ADD
+                              </button>
+                            ) : (
+                              <div className="inline-flex h-8 items-center rounded-md bg-[#0F5132] text-white">
+                                <button
+                                  type="button"
+                                  onClick={() => onDecrementItem(product.id)}
+                                  aria-label={`Decrease quantity of ${product.name}`}
+                                  className="flex h-8 w-7 items-center justify-center rounded-l-md hover:bg-[#0B3D26]"
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <span className="min-w-[22px] text-center font-display text-[13px] font-bold tabular-nums tracking-tight">
+                                  {qty}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={!canIncrement}
+                                  onClick={() => onIncrementItem(product)}
+                                  aria-label={`Increase quantity of ${product.name}`}
+                                  className="flex h-8 w-7 items-center justify-center rounded-r-md hover:bg-[#0B3D26] disabled:opacity-40 disabled:cursor-not-allowed"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {productOffers.length > 0 && (
                             <button
                               type="button"
-                              onClick={() => onIncrementItem(product)}
-                              className="h-8 min-w-[60px] rounded-md border border-[#0F5132] bg-white px-2.5 text-xs font-semibold tracking-wide text-[#0F5132] transition-colors hover:bg-[#0F5132] hover:text-white active:scale-[0.98]"
+                              onClick={() => setActiveComboSheetProductId(product.id)}
+                              className="mt-2 flex w-full items-center justify-between rounded-md border border-emerald-200 bg-emerald-50/50 px-2 py-1 text-[10px] font-semibold text-[#0F5132] transition-colors hover:bg-emerald-50"
                             >
-                              ADD
-                            </button>
-                          ) : (
-                            <div className="inline-flex h-8 items-center rounded-md bg-[#0F5132] text-white">
-                              <button
-                                type="button"
-                                onClick={() => onDecrementItem(product.id)}
-                                aria-label={`Decrease quantity of ${product.name}`}
-                                className="flex h-8 w-7 items-center justify-center rounded-l-md hover:bg-[#0B3D26]"
-                              >
-                                <Minus className="w-3.5 h-3.5" />
-                              </button>
-                              <span className="min-w-[22px] text-center font-display text-[13px] font-bold tabular-nums tracking-tight">
-                                {qty}
+                              <span>
+                                {productOffers.length} combo{' '}
+                                {productOffers.length === 1 ? 'offer' : 'offers'}
                               </span>
-                              <button
-                                type="button"
-                                disabled={!canIncrement}
-                                onClick={() => onIncrementItem(product)}
-                                aria-label={`Increase quantity of ${product.name}`}
-                                className="flex h-8 w-7 items-center justify-center rounded-r-md hover:bg-[#0B3D26] disabled:opacity-40 disabled:cursor-not-allowed"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                              <ChevronRight className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            </button>
                           )}
                         </div>
-
-                        {productOffers.length > 0 && (
-                          <div className="mt-2.5 border-t border-emerald-100 pt-2">
-                            <p className="text-[10px] font-bold tracking-tight text-[#0F5132]">
-                              Frequently bought together
-                            </p>
-                            <p className="text-[9px] text-neutral-500 truncate">
-                              Unlocked with {product.name}
-                            </p>
-
-                            <div className="mt-1.5 flex gap-1.5 overflow-x-auto pb-1">
-                              {productOffers.map((offer) => {
-                                const offerAvailable = getAvailableStock(
-                                  offer.product.total_stock,
-                                  offer.product.reserved_stock,
-                                );
-                                const offerMaxAllowed = Math.min(MAX_PER_PRODUCT, offerAvailable);
-                                const offerCanIncrement = offer.inCartQty < offerMaxAllowed;
-
-                                return (
-                                  <div
-                                    key={offer.product.id}
-                                    className={`rounded-md border border-emerald-100 bg-emerald-50/35 p-1.5 flex flex-col justify-between ${
-                                      productOffers.length === 1
-                                        ? 'w-full'
-                                        : 'w-[132px] sm:w-[144px] shrink-0'
-                                    }`}
-                                  >
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      <ProductImage
-                                        src={offer.product.image_url}
-                                        alt={offer.product.name}
-                                        compact
-                                        className="h-8 w-8 shrink-0 rounded border border-neutral-100 bg-white"
-                                      />
-                                      <p className="min-w-0 flex-1 text-[11px] font-semibold leading-tight text-neutral-900 line-clamp-2">
-                                        {offer.product.name}
-                                      </p>
-                                    </div>
-
-                                    <div className="mt-1.5 flex items-center justify-between gap-1">
-                                      <div className="flex items-baseline gap-1 min-w-0">
-                                        <span className="font-mono text-xs font-bold tabular-nums text-[#0F5132]">
-                                          {formatINR(offer.comboPrice)}
-                                        </span>
-                                        <span className="font-mono text-[10px] tabular-nums text-neutral-400 line-through">
-                                          {formatINR(offer.mrpPrice)}
-                                        </span>
-                                      </div>
-
-                                      {offer.isComboAppliedInCart && offer.inCartQty > 0 ? (
-                                        <div className="inline-flex h-6 shrink-0 items-center rounded bg-[#0F5132] text-white">
-                                          <button
-                                            type="button"
-                                            onClick={() => onDecrementItem(offer.product.id)}
-                                            aria-label={`Decrease combo quantity of ${offer.product.name}`}
-                                            className="flex h-6 w-5 items-center justify-center rounded-l hover:bg-[#0B3D26]"
-                                          >
-                                            <Minus className="w-2.5 h-2.5" />
-                                          </button>
-                                          <span className="min-w-[14px] text-center font-display text-[11px] font-bold tabular-nums">
-                                            {offer.inCartQty}
-                                          </span>
-                                          <button
-                                            type="button"
-                                            disabled={!offerCanIncrement}
-                                            onClick={() => onAddComboItem(offer.product)}
-                                            aria-label={`Increase combo quantity of ${offer.product.name}`}
-                                            className="flex h-6 w-5 items-center justify-center rounded-r hover:bg-[#0B3D26] disabled:opacity-40 disabled:cursor-not-allowed"
-                                          >
-                                            <Plus className="w-2.5 h-2.5" />
-                                          </button>
-                                        </div>
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          onClick={() => onAddComboItem(offer.product)}
-                                          aria-label={`Add ${offer.product.name} combo at ${formatINR(offer.comboPrice)}`}
-                                          className="inline-flex h-6 shrink-0 items-center gap-0.5 rounded border border-[#0F5132] bg-white px-2 text-[10px] font-bold text-[#0F5132] transition-colors hover:bg-[#0F5132] hover:text-white active:scale-[0.98]"
-                                        >
-                                          <Plus className="w-2.5 h-2.5" aria-hidden="true" />
-                                          <span>Add</span>
-                                        </button>
-                                      )}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
                       </article>
                     );
                   })}
@@ -457,6 +408,15 @@ export function CustomerMarketplace({
             </button>
           </div>
         </div>
+      )}
+      {activeSheetProduct && activeSheetOffers.length > 0 && (
+        <ComboOfferSheet
+          qualifyingProduct={activeSheetProduct}
+          offers={activeSheetOffers}
+          onAddComboItem={onAddComboItem}
+          onDecrementItem={onDecrementItem}
+          onClose={() => setActiveComboSheetProductId(null)}
+        />
       )}
     </div>
   );
