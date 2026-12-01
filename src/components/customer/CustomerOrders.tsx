@@ -339,8 +339,18 @@ function ActiveOrderCard({
                 </span>
               </p>
             </div>
-            <span className="font-mono text-xs font-semibold tabular-nums text-neutral-900">
-              {formatINR(item.subtotal)}
+            <span className="text-right shrink-0">
+              <span className="font-mono text-xs font-semibold tabular-nums text-neutral-900">
+                {formatINR(item.subtotal)}
+              </span>
+              {item.is_combo_applied &&
+                item.unit_mrp_snapshot &&
+                item.unit_mrp_snapshot > item.unit_price_snapshot && (
+                  <span className="block font-mono text-[10px] tabular-nums text-[#0F5132]">
+                    Combo · Save{' '}
+                    {formatINR((item.unit_mrp_snapshot - item.unit_price_snapshot) * item.quantity)}
+                  </span>
+                )}
             </span>
           </div>
         ))}
@@ -443,8 +453,18 @@ function OrderHistoryCard({ order }: { order: Order }) {
                 </span>
               </p>
             </div>
-            <span className="font-mono text-xs font-medium tabular-nums text-neutral-800">
-              {formatINR(item.subtotal)}
+            <span className="text-right shrink-0">
+              <span className="font-mono text-xs font-medium tabular-nums text-neutral-800">
+                {formatINR(item.subtotal)}
+              </span>
+              {item.is_combo_applied &&
+                item.unit_mrp_snapshot &&
+                item.unit_mrp_snapshot > item.unit_price_snapshot && (
+                  <span className="block font-mono text-[10px] tabular-nums text-[#0F5132]">
+                    Combo · Save{' '}
+                    {formatINR((item.unit_mrp_snapshot - item.unit_price_snapshot) * item.quantity)}
+                  </span>
+                )}
             </span>
           </div>
         ))}

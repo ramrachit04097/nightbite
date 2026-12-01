@@ -16,7 +16,8 @@ import {
   type Product,
   type StoreId,
 } from '../../types/database';
-import { formatINR, getAvailableStock, getEffectiveMinCartItems } from '../../utils/format';
+import { evaluateCartCombos, type EvaluatedCartEntry } from '../../utils/combo';
+import { formatINR, getAvailableStock } from '../../utils/format';
 import { NightBiteLogo } from '../NightBiteLogo';
 import { ProductImage } from '../ProductImage';
 
@@ -25,10 +26,12 @@ interface CartAndCheckoutProps {
   initialStep?: 'cart' | 'checkout';
   products: Product[];
   cartQuantities: Record<string, number>;
+  comboOptInIds: Record<string, boolean>;
   isBlocked: boolean;
   hasActiveOrder: boolean;
   onIncrementItem: (product: Product) => void;
   onDecrementItem: (productId: string) => void;
+  onAddComboItem: (product: Product) => void;
   onContinueShopping: () => void;
   onPlaceOrder: () => Promise<PlaceOrderResult>;
   onViewMyOrders: () => void;
@@ -42,10 +45,12 @@ export function CartAndCheckout({
   initialStep = 'cart',
   products,
   cartQuantities,
+  comboOptInIds,
   isBlocked,
   hasActiveOrder,
   onIncrementItem,
   onDecrementItem,
+  onAddComboItem,
   onContinueShopping,
   onPlaceOrder,
   onViewMyOrders,
@@ -53,35 +58,28 @@ export function CartAndCheckout({
 }: CartAndCheckoutProps) {
   const activeStore = getStoreConfig(selectedStore);
 
-  const productMap = new Map(products.map((p) => [p.id, p]));
-  const cartEntries = Object.entries(cartQuantities)
-    .filter(([, qty]) => qty > 0)
-    .map(([productId, qty]) => {
-      const product = productMap.get(productId);
-      return product ? { product, qty } : null;
-    })
-    .filter((entry): entry is { product: Product; qty: number } => entry !== null);
+  const comboEval = evaluateCartCombos(products, cartQuantities, comboOptInIds);
+  const {
+    entries,
+    regularEntries,
+    appliedComboEntries,
+    offersByQualifyingProductId,
+  } = comboEval;
 
-  const totalItems = cartEntries.reduce((sum, item) => sum + item.qty, 0);
-  const totalAmount = cartEntries.reduce(
-    (sum, item) => sum + item.product.selling_price * item.qty,
-    0,
-  );
+  const totalItems = comboEval.totalItems;
+  const totalMrpAmount = comboEval.totalMrpAmount;
+  const totalAmount = comboEval.totalPayableAmount;
+  const totalSavings = comboEval.totalComboSavings;
 
-  const hardStockIssues = cartEntries.filter(
-    ({ product, qty }) => qty > product.total_stock,
-  );
-  const queuedStockItems = cartEntries.filter(
+  const hardStockIssues = entries.filter(({ product, qty }) => qty > product.total_stock);
+  const queuedStockItems = entries.filter(
     ({ product, qty }) =>
       qty <= product.total_stock &&
       qty > getAvailableStock(product.total_stock, product.reserved_stock),
   );
-  const minCartItems = getEffectiveMinCartItems(products);
-  const belowMinItems = totalItems < minCartItems;
-  const itemsNeeded = Math.max(0, minCartItems - totalItems);
 
   const canDirectCheckout =
-    !isBlocked && !hasActiveOrder && hardStockIssues.length === 0 && !belowMinItems;
+    !isBlocked && !hasActiveOrder && hardStockIssues.length === 0;
   const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>(() =>
     initialStep === 'checkout' && canDirectCheckout ? 'checkout' : 'cart',
   );
@@ -122,9 +120,7 @@ export function CartAndCheckout({
           <div className="rounded-lg border border-neutral-200 bg-white p-6 text-center">
             <div
               className={`mx-auto flex h-12 w-12 items-center justify-center rounded-full ${
-                isQueued
-                  ? 'bg-amber-50 text-amber-700'
-                  : 'bg-emerald-50 text-[#0F5132]'
+                isQueued ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-[#0F5132]'
               }`}
             >
               {isQueued ? (
@@ -187,7 +183,7 @@ export function CartAndCheckout({
     );
   }
 
-  if (cartEntries.length === 0) {
+  if (entries.length === 0) {
     return (
       <div className="min-h-screen bg-white pb-24">
         <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
@@ -221,8 +217,171 @@ export function CartAndCheckout({
     );
   }
 
+  const renderRegularCartCard = (entry: EvaluatedCartEntry) => {
+    const { product, qty, effectiveUnitPrice, linePayableTotal } = entry;
+    const available = getAvailableStock(product.total_stock, product.reserved_stock);
+    const maxAllowed = Math.min(MAX_PER_PRODUCT, available);
+    const cardOffers = offersByQualifyingProductId[product.id] ?? [];
+
+    return (
+      <div
+        key={product.id}
+        className={`rounded-lg border bg-white transition-all duration-200 ${
+          cardOffers.length > 0 ? 'border-emerald-200' : 'border-neutral-200'
+        }`}
+      >
+        <div className="flex items-center gap-3 p-3">
+          <ProductImage
+            src={product.image_url}
+            alt={product.name}
+            compact
+            className="h-14 w-14 shrink-0 rounded-md border border-neutral-100"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-neutral-900 truncate">{product.name}</p>
+            <p className="mt-0.5 text-xs text-neutral-500">
+              {product.pack_size} ·{' '}
+              <span className="font-mono tabular-nums">{formatINR(effectiveUnitPrice)}</span>
+            </p>
+            {qty > product.total_stock ? (
+              <p className="mt-0.5 text-[11px] font-medium text-red-700">
+                Only {product.total_stock} left in stock
+              </p>
+            ) : qty > available ? (
+              <p className="mt-0.5 text-[11px] font-medium text-amber-700">
+                Reserved by earlier order · Will enter queue
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex flex-col items-end gap-1.5 shrink-0">
+            <div className="inline-flex h-8 items-center rounded-md border border-[#0F5132] bg-white text-[#0F5132]">
+              <button
+                type="button"
+                onClick={() => onDecrementItem(product.id)}
+                aria-label={`Decrease ${product.name}`}
+                className="flex h-8 w-7 items-center justify-center hover:bg-neutral-50"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <span className="min-w-[22px] text-center font-display text-[13px] font-bold tabular-nums tracking-tight">
+                {qty}
+              </span>
+              <button
+                type="button"
+                disabled={qty >= maxAllowed}
+                onClick={() => onIncrementItem(product)}
+                aria-label={`Increase ${product.name}`}
+                className="flex h-8 w-7 items-center justify-center hover:bg-neutral-50 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <span className="font-mono text-xs font-semibold tabular-nums text-neutral-900">
+              {formatINR(linePayableTotal)}
+            </span>
+          </div>
+        </div>
+
+        {cardOffers.length > 0 && (
+          <div className="border-t border-emerald-100 bg-emerald-50/25 px-3 py-2.5 rounded-b-lg">
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="font-display text-xs font-bold text-neutral-900">
+                Frequently bought together
+              </p>
+              <span className="text-[10px] font-medium text-[#0F5132] truncate">
+                Unlocked with {product.name}
+              </span>
+            </div>
+
+            <div className="mt-2 flex gap-2.5 overflow-x-auto pb-1">
+              {cardOffers.map((offer) => {
+                const offerAvailable = getAvailableStock(
+                  offer.product.total_stock,
+                  offer.product.reserved_stock,
+                );
+                const offerMaxAllowed = Math.min(MAX_PER_PRODUCT, offerAvailable);
+                const offerCanIncrement = offer.inCartQty < offerMaxAllowed;
+
+                return (
+                  <div
+                    key={offer.product.id}
+                    className="flex w-[156px] sm:w-[172px] shrink-0 flex-col justify-between rounded-lg border border-emerald-200/80 bg-white p-2"
+                  >
+                    <div className="flex items-start gap-2">
+                      <ProductImage
+                        src={offer.product.image_url}
+                        alt={offer.product.name}
+                        compact
+                        className="h-10 w-10 shrink-0 rounded border border-neutral-100 bg-neutral-50"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold leading-snug text-neutral-900 line-clamp-2">
+                          {offer.product.name}
+                        </p>
+                        <p className="mt-0.5 text-[10px] font-semibold text-[#0F5132]">
+                          Save {formatINR(offer.savingsPerUnit)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-2 flex items-center justify-between gap-1.5">
+                      <div className="flex items-baseline gap-1">
+                        <span className="font-mono text-xs font-bold tabular-nums text-[#0F5132]">
+                          {formatINR(offer.comboPrice)}
+                        </span>
+                        <span className="font-mono text-[10px] tabular-nums text-neutral-400 line-through">
+                          {formatINR(offer.mrpPrice)}
+                        </span>
+                      </div>
+
+                      {offer.isComboAppliedInCart && offer.inCartQty > 0 ? (
+                        <div className="inline-flex h-7 shrink-0 items-center rounded-md bg-[#0F5132] text-white">
+                          <button
+                            type="button"
+                            onClick={() => onDecrementItem(offer.product.id)}
+                            aria-label={`Decrease combo quantity of ${offer.product.name}`}
+                            className="flex h-7 w-6 items-center justify-center rounded-l-md hover:bg-[#0B3D26]"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="min-w-[16px] text-center font-display text-xs font-bold tabular-nums">
+                            {offer.inCartQty}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!offerCanIncrement}
+                            onClick={() => onAddComboItem(offer.product)}
+                            aria-label={`Increase combo quantity of ${offer.product.name}`}
+                            className="flex h-7 w-6 items-center justify-center rounded-r-md hover:bg-[#0B3D26] disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onAddComboItem(offer.product)}
+                          aria-label={`Add ${offer.product.name} combo at ${formatINR(offer.comboPrice)}`}
+                          className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-md border border-[#0F5132] bg-white px-2 text-[11px] font-bold text-[#0F5132] transition-colors hover:bg-[#0F5132] hover:text-white active:scale-[0.98]"
+                        >
+                          <Plus className="w-3 h-3" aria-hidden="true" />
+                          <span>Add</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
-    <div className="min-h-screen bg-white pb-28">
+    <div className={`min-h-screen bg-white ${step === 'cart' ? 'pb-40' : 'pb-28'}`}>
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2.5 px-4">
           {step === 'checkout' ? (
@@ -254,7 +413,7 @@ export function CartAndCheckout({
           >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-sky-700" aria-hidden="true" />
             <span>
-              <strong>Preview Mode:</strong> Real orders cannot be placed here. You can test item quantities, minimum cart limits, and checkout layout.
+              <strong>Preview Mode:</strong> Real orders cannot be placed here. You can test item quantities, combo offers, and checkout layout.
             </span>
           </div>
         )}
@@ -316,28 +475,6 @@ export function CartAndCheckout({
           </div>
         )}
 
-        {belowMinItems && (
-          <div
-            role="status"
-            className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-900"
-          >
-            <div className="flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>
-                Minimum order is <strong>{minCartItems} items</strong>. Add{' '}
-                <strong>{itemsNeeded} more item{itemsNeeded > 1 ? 's' : ''}</strong> to proceed to checkout.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={onContinueShopping}
-              className="shrink-0 rounded-md border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
-            >
-              Add Snacks
-            </button>
-          </div>
-        )}
-
         {error && (
           <div
             role="alert"
@@ -350,134 +487,231 @@ export function CartAndCheckout({
 
         {step === 'cart' ? (
           <>
-            <div className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white">
-              {cartEntries.map(({ product, qty }) => {
-                const available = getAvailableStock(product.total_stock, product.reserved_stock);
-                const maxAllowed = Math.min(MAX_PER_PRODUCT, available);
-                const subtotal = product.selling_price * qty;
+            {/* Regular Cart Items (each qualifying card expands smoothly with its unlocked combo carousel) */}
+            {regularEntries.length > 0 && (
+              <div className="space-y-2.5">
+                {regularEntries.map((entry) => renderRegularCartCard(entry))}
+              </div>
+            )}
 
-                return (
-                  <div key={product.id} className="flex items-center gap-3 p-3">
-                    <ProductImage
-                      src={product.image_url}
-                      alt={product.name}
-                      compact
-                      className="h-14 w-14 shrink-0 rounded-md border border-neutral-100"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-neutral-900 truncate">
-                        {product.name}
-                      </p>
-                      <p className="mt-0.5 text-xs text-neutral-500">
-                        {product.pack_size} ·{' '}
-                        <span className="font-mono tabular-nums">
-                          {formatINR(product.selling_price)}
-                        </span>
-                      </p>
-                      {qty > product.total_stock ? (
-                        <p className="mt-0.5 text-[11px] font-medium text-red-700">
-                          Only {product.total_stock} left in stock
-                        </p>
-                      ) : qty > available ? (
-                        <p className="mt-0.5 text-[11px] font-medium text-amber-700">
-                          Reserved by earlier order · Will enter queue
-                        </p>
-                      ) : null}
-                    </div>
+            {/* Selected Special Combo Offers Summary */}
+            {appliedComboEntries.length > 0 && (
+              <section className="space-y-2" aria-labelledby="cart-combos-heading">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h2
+                    id="cart-combos-heading"
+                    className="font-display text-xs font-bold uppercase tracking-wider text-neutral-700"
+                  >
+                    Special combo offers
+                  </h2>
+                  {totalSavings > 0 && (
+                    <span className="text-xs font-semibold text-[#0F5132]">
+                      Saving {formatINR(totalSavings)}
+                    </span>
+                  )}
+                </div>
 
-                    <div className="flex flex-col items-end gap-1.5 shrink-0">
-                      <div className="inline-flex h-8 items-center rounded-md border border-[#0F5132] bg-white text-[#0F5132]">
-                        <button
-                          type="button"
-                          onClick={() => onDecrementItem(product.id)}
-                          aria-label={`Decrease ${product.name}`}
-                          className="flex h-8 w-7 items-center justify-center hover:bg-neutral-50"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="min-w-[22px] text-center font-display text-[13px] font-bold tabular-nums tracking-tight">
-                          {qty}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={qty >= maxAllowed}
-                          onClick={() => onIncrementItem(product)}
-                          aria-label={`Increase ${product.name}`}
-                          className="flex h-8 w-7 items-center justify-center hover:bg-neutral-50 disabled:opacity-40 disabled:cursor-not-allowed"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
+                <div className="space-y-2">
+                  {appliedComboEntries.map((entry) => {
+                    const available = getAvailableStock(
+                      entry.product.total_stock,
+                      entry.product.reserved_stock,
+                    );
+                    const maxAllowed = Math.min(MAX_PER_PRODUCT, available);
+                    return (
+                      <div
+                        key={entry.product.id}
+                        className="flex items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50/35 p-2.5"
+                      >
+                        <ProductImage
+                          src={entry.product.image_url}
+                          alt={entry.product.name}
+                          compact
+                          className="h-12 w-12 shrink-0 rounded-md border border-neutral-100 bg-white"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs sm:text-sm font-semibold text-neutral-900 truncate">
+                            {entry.product.name}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-neutral-500 truncate">
+                            With {entry.qualifiedByProductName}
+                          </p>
+                          <div className="mt-1 flex items-center gap-1.5">
+                            <span className="font-mono text-sm font-bold tabular-nums text-[#0F5132]">
+                              {formatINR(entry.effectiveUnitPrice)}
+                            </span>
+                            <span className="font-mono text-xs tabular-nums text-neutral-400 line-through">
+                              {formatINR(entry.mrpUnitPrice)}
+                            </span>
+                            <span className="rounded bg-[#0F5132] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                              Save {formatINR(entry.totalSavings)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <div className="inline-flex h-8 items-center rounded-md bg-[#0F5132] text-white">
+                            <button
+                              type="button"
+                              onClick={() => onDecrementItem(entry.product.id)}
+                              aria-label={`Decrease ${entry.product.name}`}
+                              className="flex h-8 w-7 items-center justify-center rounded-l-md hover:bg-[#0B3D26]"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="min-w-[20px] text-center font-display text-xs font-bold tabular-nums">
+                              {entry.qty}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={entry.qty >= maxAllowed}
+                              onClick={() => onAddComboItem(entry.product)}
+                              aria-label={`Increase ${entry.product.name}`}
+                              className="flex h-8 w-7 items-center justify-center rounded-r-md hover:bg-[#0B3D26] disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <div className="flex items-baseline gap-1 text-[11px]">
+                            <span className="font-mono font-semibold tabular-nums text-neutral-900">
+                              {formatINR(entry.linePayableTotal)}
+                            </span>
+                            <span className="font-mono tabular-nums text-neutral-400 line-through">
+                              {formatINR(entry.lineMrpTotal)}
+                            </span>
+                          </div>
+                        </div>
                       </div>
-                      <span className="font-mono text-xs font-semibold tabular-nums text-neutral-900">
-                        {formatINR(subtotal)}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
             {/* Cart Bill Summary */}
             <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 space-y-2.5 text-sm">
               <div className="flex items-center justify-between text-neutral-600">
                 <span>Items ({totalItems})</span>
-                <span className="font-mono tabular-nums">{formatINR(totalAmount)}</span>
+                <span className="font-mono tabular-nums">
+                  {formatINR(totalSavings > 0 ? totalMrpAmount : totalAmount)}
+                </span>
               </div>
+              {totalSavings > 0 && (
+                <div className="flex items-center justify-between font-medium text-[#0F5132]">
+                  <span>Combo Savings</span>
+                  <span className="font-mono tabular-nums">-{formatINR(totalSavings)}</span>
+                </div>
+              )}
               <div className="border-t border-neutral-200 pt-2.5 flex items-center justify-between font-semibold text-neutral-900">
                 <span>TOTAL</span>
                 <span className="font-mono text-base tabular-nums">{formatINR(totalAmount)}</span>
               </div>
             </div>
-
-            <button
-              type="button"
-              disabled={isBlocked || hasActiveOrder || hardStockIssues.length > 0 || belowMinItems}
-              onClick={() => {
-                setError(null);
-                setStep('checkout');
-              }}
-              className="flex h-12 w-full items-center justify-center rounded-lg bg-[#0F5132] px-4 text-sm font-semibold tracking-wide text-white transition-colors hover:bg-[#0B3D26] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {belowMinItems
-                ? `ADD ${itemsNeeded} MORE ITEM${itemsNeeded > 1 ? 'S' : ''} (MIN ${minCartItems})`
-                : 'CHECKOUT'}
-            </button>
           </>
         ) : (
           /* Checkout Order Summary */
           <div className="space-y-4">
-            <div className="rounded-lg border border-neutral-200 bg-white p-4">
-              <h2 className="font-display text-sm font-semibold text-neutral-900">
-                Order Summary
-              </h2>
-              <div className="mt-3 divide-y divide-neutral-100">
-                {cartEntries.map(({ product, qty }) => (
-                  <div
-                    key={product.id}
-                    className="flex items-center justify-between py-2.5 text-sm"
-                  >
-                    <div className="min-w-0 pr-3">
-                      <p className="font-medium text-neutral-900 truncate">
-                        {product.name}{' '}
-                        <span className="font-display text-xs font-semibold tabular-nums text-neutral-500">
-                          × {qty}
+            <div className="rounded-lg border border-neutral-200 bg-white p-4 space-y-4">
+              <div>
+                <h2 className="font-display text-sm font-semibold text-neutral-900">
+                  Order Summary
+                </h2>
+                {regularEntries.length > 0 && (
+                  <div className="mt-2 divide-y divide-neutral-100">
+                    {regularEntries.map((entry) => (
+                      <div
+                        key={entry.product.id}
+                        className="flex items-center justify-between py-2.5 text-sm"
+                      >
+                        <div className="min-w-0 pr-3">
+                          <p className="font-medium text-neutral-900 truncate">
+                            {entry.product.name}{' '}
+                            <span className="font-display text-xs font-semibold tabular-nums text-neutral-500">
+                              × {entry.qty}
+                            </span>
+                          </p>
+                          <p className="text-xs text-neutral-500">
+                            {entry.product.pack_size} · {formatINR(entry.effectiveUnitPrice)} each
+                          </p>
+                        </div>
+                        <span className="font-mono font-semibold tabular-nums text-neutral-900 shrink-0">
+                          {formatINR(entry.linePayableTotal)}
                         </span>
-                      </p>
-                      <p className="text-xs text-neutral-500">
-                        {product.pack_size} · {formatINR(product.selling_price)} each
-                      </p>
-                    </div>
-                    <span className="font-mono font-semibold tabular-nums text-neutral-900 shrink-0">
-                      {formatINR(product.selling_price * qty)}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {appliedComboEntries.length > 0 && (
+                <div className="space-y-2 border-t border-neutral-100 pt-3">
+                  <div className="flex items-baseline justify-between">
+                    <h3 className="font-display text-xs font-bold uppercase tracking-wider text-neutral-700">
+                      Special combo offers
+                    </h3>
+                    <span className="text-xs font-semibold text-[#0F5132]">
+                      Save {formatINR(totalSavings)}
                     </span>
                   </div>
-                ))}
-              </div>
-              <div className="mt-3 border-t border-neutral-200 pt-3 flex items-center justify-between">
-                <span className="text-sm font-semibold text-neutral-900">Total Payable</span>
-                <span className="font-mono text-base font-bold tabular-nums text-neutral-900">
-                  {formatINR(totalAmount)}
-                </span>
+
+                  <div className="space-y-2">
+                    {appliedComboEntries.map((entry) => (
+                      <div
+                        key={entry.product.id}
+                        className="flex items-center gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50/35 p-2.5"
+                      >
+                        <ProductImage
+                          src={entry.product.image_url}
+                          alt={entry.product.name}
+                          compact
+                          className="h-10 w-10 shrink-0 rounded border border-neutral-100 bg-white"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold text-neutral-900 truncate">
+                            {entry.product.name}{' '}
+                            <span className="font-display font-semibold tabular-nums text-neutral-500">
+                              × {entry.qty}
+                            </span>
+                          </p>
+                          <div className="mt-0.5 flex items-center gap-1.5">
+                            <span className="font-mono text-xs font-bold tabular-nums text-[#0F5132]">
+                              {formatINR(entry.effectiveUnitPrice)}
+                            </span>
+                            <span className="font-mono text-[11px] tabular-nums text-neutral-400 line-through">
+                              {formatINR(entry.mrpUnitPrice)}
+                            </span>
+                            <span className="rounded bg-[#0F5132] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                              Save {formatINR(entry.totalSavings)}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span className="font-mono text-xs font-bold tabular-nums text-neutral-900">
+                            {formatINR(entry.linePayableTotal)}
+                          </span>
+                          <span className="block font-mono text-[10px] tabular-nums text-neutral-400 line-through">
+                            {formatINR(entry.lineMrpTotal)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="border-t border-neutral-200 pt-3 space-y-1.5">
+                {totalSavings > 0 && (
+                  <div className="flex items-center justify-between text-xs font-semibold text-[#0F5132]">
+                    <span>Combo Savings</span>
+                    <span className="font-mono tabular-nums">-{formatINR(totalSavings)}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold text-neutral-900">Total Payable</span>
+                  <span className="font-mono text-base font-bold tabular-nums text-neutral-900">
+                    {formatINR(totalAmount)}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -505,7 +739,7 @@ export function CartAndCheckout({
               <button
                 type="button"
                 disabled={
-                  submitting || isBlocked || hasActiveOrder || hardStockIssues.length > 0 || belowMinItems
+                  submitting || isBlocked || hasActiveOrder || hardStockIssues.length > 0
                 }
                 onClick={handleConfirmOrder}
                 className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#0F5132] px-4 text-sm font-semibold tracking-wide text-white transition-colors hover:bg-[#0B3D26] disabled:cursor-not-allowed disabled:opacity-50"
@@ -523,6 +757,48 @@ export function CartAndCheckout({
           </div>
         )}
       </main>
+
+      {step === 'cart' && (
+        <div className="fixed bottom-14 left-0 right-0 z-30 border-t border-neutral-200 bg-white/95 backdrop-blur-xs px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
+          <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-baseline gap-1.5">
+                <span className="font-mono text-base font-bold tabular-nums text-neutral-900">
+                  {formatINR(totalAmount)}
+                </span>
+                {totalSavings > 0 && (
+                  <span className="font-mono text-xs tabular-nums text-neutral-400 line-through">
+                    {formatINR(totalMrpAmount)}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] font-medium text-neutral-600 truncate">
+                <span className="font-display font-bold tabular-nums text-[#0F5132]">
+                  {totalItems}
+                </span>{' '}
+                {totalItems === 1 ? 'item' : 'items'}
+                {totalSavings > 0 && (
+                  <span className="ml-1.5 font-semibold text-[#0F5132]">
+                    · Save {formatINR(totalSavings)}
+                  </span>
+                )}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              disabled={isBlocked || hasActiveOrder || hardStockIssues.length > 0}
+              onClick={() => {
+                setError(null);
+                setStep('checkout');
+              }}
+              className="shrink-0 rounded-lg bg-[#0F5132] px-6 py-2.5 text-sm font-semibold tracking-wide text-white transition-colors hover:bg-[#0B3D26] disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98]"
+            >
+              Checkout
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

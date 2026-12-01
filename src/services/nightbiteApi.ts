@@ -3,6 +3,7 @@ import {
   getStoreConfig,
   isStoreId,
   type CartItem,
+  type ComboConditionType,
   type CustomerSummary,
   type Order,
   type PlaceOrderResult,
@@ -437,6 +438,23 @@ export interface ProductUpsertPayload {
   selling_price: number;
   total_stock: number;
   is_active: boolean;
+  category_id?: string | null;
+  is_combo_eligible?: boolean;
+  combo_price?: number | null;
+  combo_mrp?: number | null;
+  combo_condition_type?: ComboConditionType;
+  combo_condition_category?: string | null;
+  combo_condition_product_ids?: string[];
+}
+
+function isMissingComboSchemaError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('is_combo') ||
+    lower.includes('combo_price') ||
+    lower.includes('combo_mrp') ||
+    lower.includes('combo_condition')
+  );
 }
 
 export async function createProductAdmin(
@@ -444,24 +462,58 @@ export async function createProductAdmin(
   payload: ProductUpsertPayload,
 ): Promise<Product> {
   const client = requireSupabase();
+  const insertBody: Record<string, unknown> = {
+    store_id: storeId,
+    name: payload.name.trim(),
+    description: payload.description.trim(),
+    pack_size: payload.pack_size.trim(),
+    image_url: payload.image_url,
+    original_price: payload.original_price,
+    selling_price: payload.selling_price,
+    total_stock: payload.total_stock,
+    reserved_stock: 0,
+    is_active: payload.is_active,
+    category_id: payload.category_id?.trim() || null,
+    is_combo_eligible: Boolean(payload.is_combo_eligible),
+    combo_price: payload.is_combo_eligible ? (payload.combo_price ?? null) : null,
+    combo_mrp: payload.is_combo_eligible ? (payload.combo_mrp ?? payload.selling_price) : null,
+    combo_condition_type: payload.combo_condition_type ?? 'any',
+    combo_condition_category:
+      payload.combo_condition_type === 'category'
+        ? payload.combo_condition_category?.trim() || null
+        : null,
+    combo_condition_product_ids:
+      payload.combo_condition_type === 'product'
+        ? payload.combo_condition_product_ids ?? []
+        : [],
+  };
+
   const { data, error } = await client
     .from('products')
-    .insert({
-      store_id: storeId,
-      name: payload.name.trim(),
-      description: payload.description.trim(),
-      pack_size: payload.pack_size.trim(),
-      image_url: payload.image_url,
-      original_price: payload.original_price,
-      selling_price: payload.selling_price,
-      total_stock: payload.total_stock,
-      reserved_stock: 0,
-      is_active: payload.is_active,
-    })
+    .insert(insertBody)
     .select('*')
     .single();
 
   if (error) {
+    if (isMissingComboSchemaError(error.message)) {
+      if (payload.is_combo_eligible) {
+        throw new Error(
+          'Database update required: run supabase/migrations/015_combo_offers.sql in your Supabase SQL Editor to enable combo offers.',
+        );
+      }
+      const {
+        is_combo_eligible: _1,
+        combo_price: _2,
+        combo_mrp: _3,
+        combo_condition_type: _4,
+        combo_condition_category: _5,
+        combo_condition_product_ids: _6,
+        ...baseBody
+      } = insertBody;
+      const fallback = await client.from('products').insert(baseBody).select('*').single();
+      if (fallback.error) throw new Error(fallback.error.message);
+      return fallback.data as Product;
+    }
     if (storeId === 'ganga_b' && isMissingMultiStoreColumnOrRpc(error.message)) {
       const legacy = await client
         .from('products')
@@ -475,6 +527,7 @@ export async function createProductAdmin(
           total_stock: payload.total_stock,
           reserved_stock: 0,
           is_active: payload.is_active,
+          category_id: payload.category_id?.trim() || null,
         })
         .select('*')
         .single();
@@ -499,22 +552,64 @@ export async function updateProductAdmin(
   if (payload.original_price !== undefined) updateBody.original_price = payload.original_price;
   if (payload.selling_price !== undefined) updateBody.selling_price = payload.selling_price;
   if (payload.is_active !== undefined) updateBody.is_active = payload.is_active;
+  if (payload.category_id !== undefined) updateBody.category_id = payload.category_id?.trim() || null;
+  if (payload.is_combo_eligible !== undefined) {
+    updateBody.is_combo_eligible = payload.is_combo_eligible;
+    if (!payload.is_combo_eligible) {
+      updateBody.combo_price = null;
+      updateBody.combo_mrp = null;
+    }
+  }
+  if (payload.combo_price !== undefined) updateBody.combo_price = payload.combo_price;
+  if (payload.combo_mrp !== undefined) updateBody.combo_mrp = payload.combo_mrp;
+  if (payload.combo_condition_type !== undefined) {
+    updateBody.combo_condition_type = payload.combo_condition_type;
+  }
+  if (payload.combo_condition_category !== undefined) {
+    updateBody.combo_condition_category = payload.combo_condition_category?.trim() || null;
+  }
+  if (payload.combo_condition_product_ids !== undefined) {
+    updateBody.combo_condition_product_ids = payload.combo_condition_product_ids;
+  }
 
-  const { data, error } = await client
+  let result = await client
     .from('products')
     .update(updateBody)
     .eq('id', productId)
     .select('*')
     .single();
 
-  if (error) throw new Error(error.message);
+  if (result.error && isMissingComboSchemaError(result.error.message)) {
+    if (payload.is_combo_eligible) {
+      throw new Error(
+        'Database update required: run supabase/migrations/015_combo_offers.sql in your Supabase SQL Editor to enable combo offers.',
+      );
+    }
+    const {
+      is_combo_eligible: _1,
+      combo_price: _2,
+      combo_mrp: _3,
+      combo_condition_type: _4,
+      combo_condition_category: _5,
+      combo_condition_product_ids: _6,
+      ...baseUpdate
+    } = updateBody;
+    result = await client
+      .from('products')
+      .update(baseUpdate)
+      .eq('id', productId)
+      .select('*')
+      .single();
+  }
+
+  if (result.error) throw new Error(result.error.message);
 
   // If stock quantity was modified during product edit, apply safely via atomic RPC
   if (payload.total_stock !== undefined) {
     return updateProductStockAdmin(productId, { newTotal: payload.total_stock });
   }
 
-  return data as Product;
+  return result.data as Product;
 }
 
 export async function updateProductStockAdmin(
@@ -563,18 +658,37 @@ export async function uploadProductImage(file: File): Promise<string> {
 // ORDERS (CUSTOMER + ADMIN)
 // ============================================================================
 
+export interface CartSyncState {
+  quantities: Record<string, number>;
+  comboOptIns: Record<string, boolean>;
+}
+
 export async function fetchCartItems(
   userId: string,
   storeId: StoreId = 'ganga_b',
-): Promise<Record<string, number>> {
+): Promise<CartSyncState> {
   const client = requireSupabase();
   const { data, error } = await client
     .from('cart_items')
-    .select('product_id, quantity')
+    .select('product_id, quantity, is_combo')
     .eq('user_id', userId)
     .eq('store_id', storeId);
 
   if (error) {
+    if (isMissingComboSchemaError(error.message)) {
+      const fallback = await client
+        .from('cart_items')
+        .select('product_id, quantity')
+        .eq('user_id', userId)
+        .eq('store_id', storeId);
+      if (!fallback.error) {
+        const quantities: Record<string, number> = {};
+        for (const row of (fallback.data ?? []) as { product_id: string; quantity: number }[]) {
+          if (row.quantity > 0) quantities[row.product_id] = row.quantity;
+        }
+        return { quantities, comboOptIns: {} };
+      }
+    }
     if (isMissingMultiStoreColumnOrRpc(error.message)) {
       if (storeId === 'ganga_b') {
         const legacy = await client
@@ -582,37 +696,51 @@ export async function fetchCartItems(
           .select('product_id, quantity')
           .eq('user_id', userId);
         if (legacy.error) throw new Error(legacy.error.message);
-        const map: Record<string, number> = {};
+        const quantities: Record<string, number> = {};
         for (const row of (legacy.data ?? []) as { product_id: string; quantity: number }[]) {
-          if (row.quantity > 0) map[row.product_id] = row.quantity;
+          if (row.quantity > 0) quantities[row.product_id] = row.quantity;
         }
-        return map;
+        return { quantities, comboOptIns: {} };
       }
-      return {};
+      return { quantities: {}, comboOptIns: {} };
     }
     throw new Error(error.message);
   }
-  const map: Record<string, number> = {};
-  for (const row of (data ?? []) as { product_id: string; quantity: number }[]) {
+  const quantities: Record<string, number> = {};
+  const comboOptIns: Record<string, boolean> = {};
+  for (const row of (data ?? []) as { product_id: string; quantity: number; is_combo?: boolean }[]) {
     if (row.quantity > 0) {
-      map[row.product_id] = row.quantity;
+      quantities[row.product_id] = row.quantity;
+      if (row.is_combo) {
+        comboOptIns[row.product_id] = true;
+      }
     }
   }
-  return map;
+  return { quantities, comboOptIns };
 }
 
 export async function upsertCartItem(
   productId: string,
   quantity: number,
   storeId: StoreId = 'ganga_b',
+  isCombo = false,
 ): Promise<void> {
   const client = requireSupabase();
   const { error } = await client.rpc('upsert_cart_item', {
     p_product_id: productId,
     p_quantity: quantity,
     p_store_id: storeId,
+    p_is_combo: isCombo,
   });
   if (error) {
+    if (isMissingComboSchemaError(error.message) || error.message.includes('p_is_combo')) {
+      const legacyCombo = await client.rpc('upsert_cart_item', {
+        p_product_id: productId,
+        p_quantity: quantity,
+        p_store_id: storeId,
+      });
+      if (!legacyCombo.error) return;
+    }
     if (storeId === 'ganga_b' && isMissingMultiStoreColumnOrRpc(error.message)) {
       const legacy = await client.rpc('upsert_cart_item', {
         p_product_id: productId,

@@ -33,10 +33,10 @@ import {
 import {
   extractErrorMessage,
   getAvailableStock,
-  getEffectiveMinCartItems,
   getISTDateString,
   isStoreCurrentlyOpen,
 } from './utils/format';
+import { isComboConfigured } from './utils/combo';
 import {
   playOrderConfirmedPing,
   playOrderExpiredPing,
@@ -98,6 +98,7 @@ export default function App() {
   const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [cartQuantities, setCartQuantities] = useState<Record<string, number>>({});
+  const [comboOptInIds, setComboOptInIds] = useState<Record<string, boolean>>({});
   const [storeStatus, setStoreStatus] = useState<StoreStatus>(() => {
     const initial = getInitialStore();
     return {
@@ -180,7 +181,8 @@ export default function App() {
       prevOrderStatusMapRef.current = new Map(ordersData.map((o) => [o.id, o.status]));
       setOrders(ordersData);
       setQueueInfoMap(queueData);
-      setCartQuantities(cartData);
+      setCartQuantities(cartData.quantities);
+      setComboOptInIds(cartData.comboOptIns);
       setStoreStatus(nextStoreStatus);
     } catch {
       // Handled gracefully; realtime and retries keep data synced
@@ -227,7 +229,8 @@ export default function App() {
     try {
       const cartData = await fetchCartItems(uid, storeId);
       if (selectedStoreRef.current !== storeId) return;
-      setCartQuantities(cartData);
+      setCartQuantities(cartData.quantities);
+      setComboOptInIds(cartData.comboOptIns);
     } catch {
       // Ignore transient fetch errors
     }
@@ -316,6 +319,7 @@ export default function App() {
       setOrders([]);
       setQueueInfoMap({});
       setCartQuantities({});
+      setComboOptInIds({});
       setServerStatus(null);
       setStoreStatus({
         store_id: nextStore,
@@ -415,6 +419,7 @@ export default function App() {
             setOrders([]);
             setQueueInfoMap({});
             setCartQuantities({});
+            setComboOptInIds({});
             setServerStatus(null);
           }
         });
@@ -660,8 +665,9 @@ export default function App() {
     if (current >= maxAllowed) return;
 
     const nextQty = current + 1;
+    const isCombo = Boolean(comboOptInIds[product.id]);
     setCartQuantities((prev) => ({ ...prev, [product.id]: nextQty }));
-    void upsertCartItem(product.id, nextQty, activeStoreId).catch(() => {
+    void upsertCartItem(product.id, nextQty, activeStoreId, isCombo).catch(() => {
       if (customerUserId) void refreshCart(customerUserId, activeStoreId);
     });
   };
@@ -680,7 +686,38 @@ export default function App() {
       return { ...prev, [productId]: nextQty };
     });
 
-    void upsertCartItem(productId, nextQty, activeStoreId).catch(() => {
+    if (nextQty <= 0) {
+      setComboOptInIds((prev) => {
+        if (!prev[productId]) return prev;
+        const next = { ...prev };
+        delete next[productId];
+        return next;
+      });
+    }
+
+    const isCombo = nextQty > 0 ? Boolean(comboOptInIds[productId]) : false;
+    void upsertCartItem(productId, nextQty, activeStoreId, isCombo).catch(() => {
+      if (customerUserId) void refreshCart(customerUserId, activeStoreId);
+    });
+  };
+
+  const handleAddComboItem = (product: Product) => {
+    if (!isComboConfigured(product)) return;
+    const activeStoreId = selectedStore;
+    const available = getAvailableStock(product.total_stock, product.reserved_stock);
+    const maxAllowed = Math.min(5, available);
+    const currentQty = cartQuantities[product.id] ?? 0;
+    const alreadyCombo = Boolean(comboOptInIds[product.id]);
+
+    // If user already added this product as regular, mark it as combo; otherwise add 1 unit as combo
+    const nextQty = currentQty === 0 ? (maxAllowed > 0 ? 1 : 0) : alreadyCombo ? Math.min(maxAllowed, currentQty + 1) : currentQty;
+    if (nextQty <= 0) return;
+
+    setComboOptInIds((prev) => ({ ...prev, [product.id]: true }));
+    if (nextQty !== currentQty) {
+      setCartQuantities((prev) => ({ ...prev, [product.id]: nextQty }));
+    }
+    void upsertCartItem(product.id, nextQty, activeStoreId, true).catch(() => {
       if (customerUserId) void refreshCart(customerUserId, activeStoreId);
     });
   };
@@ -690,15 +727,15 @@ export default function App() {
     const activeStoreId = selectedStore;
     const items = Object.entries(cartQuantities)
       .filter(([, qty]) => qty > 0)
-      .map(([product_id, quantity]) => ({ product_id, quantity }));
+      .map(([product_id, quantity]) => ({
+        product_id,
+        quantity,
+        is_combo: Boolean(comboOptInIds[product_id]),
+      }));
 
     const totalQty = items.reduce((sum, item) => sum + item.quantity, 0);
-    const minCartItems = getEffectiveMinCartItems(products);
-    if (totalQty < minCartItems) {
-      const needed = minCartItems - totalQty;
-      throw new Error(
-        `Minimum order quantity is ${minCartItems} items. Please add ${needed} more item${needed > 1 ? 's' : ''} to your cart.`,
-      );
+    if (totalQty < 1) {
+      throw new Error('Your cart is empty. Please add an item to place an order.');
     }
 
     const result = await placeCustomerOrder(items, activeStoreId);
@@ -714,6 +751,7 @@ export default function App() {
     }
 
     setCartQuantities({});
+    setComboOptInIds({});
     if (customerUserId) {
       await refreshCustomerOrdersAndStatus(customerUserId, activeStoreId);
       await refreshProducts(activeStoreId);
@@ -897,11 +935,13 @@ export default function App() {
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           cartQuantities={cartQuantities}
+          comboOptInIds={comboOptInIds}
           totalCartItems={totalCartItems}
           customerUserId={customerUserId}
           onSignOut={handleAdminSignOut}
           onIncrementItem={handleIncrementCart}
           onDecrementItem={handleDecrementCart}
+          onAddComboItem={handleAddComboItem}
           onOpenCart={() => {
             setCartInitialStep('cart');
             setActiveTab('cart');
@@ -919,10 +959,12 @@ export default function App() {
           initialStep={cartInitialStep}
           products={products}
           cartQuantities={cartQuantities}
+          comboOptInIds={comboOptInIds}
           isBlocked={Boolean(serverStatus?.is_blocked)}
           hasActiveOrder={hasActiveOrder || Boolean(serverStatus?.has_active_order)}
           onIncrementItem={handleIncrementCart}
           onDecrementItem={handleDecrementCart}
+          onAddComboItem={handleAddComboItem}
           onContinueShopping={() => setActiveTab('home')}
           onPlaceOrder={handlePlaceOrder}
           onViewMyOrders={() => setActiveTab('orders')}

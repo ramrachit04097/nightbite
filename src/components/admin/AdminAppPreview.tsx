@@ -9,6 +9,7 @@ import {
   type StoreStatus,
 } from '../../types/database';
 import { getAvailableStock, isStoreCurrentlyOpen } from '../../utils/format';
+import { isComboConfigured } from '../../utils/combo';
 import { BottomNav, type CustomerTab } from '../customer/BottomNav';
 import { CartAndCheckout } from '../customer/CartAndCheckout';
 import { CustomerMarketplace } from '../customer/CustomerMarketplace';
@@ -42,6 +43,7 @@ export function AdminAppPreview({
   const [cartInitialStep, setCartInitialStep] = useState<'cart' | 'checkout'>('cart');
   const [searchQuery, setSearchQuery] = useState('');
   const [cartQuantities, setCartQuantities] = useState<Record<string, number>>({});
+  const [comboOptInIds, setComboOptInIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     setPreviewStore(adminStore);
@@ -108,6 +110,7 @@ export function AdminAppPreview({
     setPreviewStore(nextStore);
     setSearchQuery('');
     setCartQuantities({});
+    setComboOptInIds({});
     setActiveTab('home');
   };
 
@@ -130,6 +133,37 @@ export function AdminAppPreview({
       }
       return { ...prev, [productId]: nextQty };
     });
+    if (nextQty <= 0) {
+      setComboOptInIds((prev) => {
+        if (!prev[productId]) return prev;
+        const next = { ...prev };
+        delete next[productId];
+        return next;
+      });
+    }
+  };
+
+  const handleAddComboItem = (product: Product) => {
+    if (!isComboConfigured(product)) return;
+    const available = getAvailableStock(product.total_stock, product.reserved_stock);
+    const maxAllowed = Math.min(MAX_PER_PRODUCT, available);
+    const currentQty = cartQuantities[product.id] ?? 0;
+    const alreadyCombo = Boolean(comboOptInIds[product.id]);
+
+    const nextQty =
+      currentQty === 0
+        ? maxAllowed > 0
+          ? 1
+          : 0
+        : alreadyCombo
+          ? Math.min(maxAllowed, currentQty + 1)
+          : currentQty;
+    if (nextQty <= 0) return;
+
+    setComboOptInIds((prev) => ({ ...prev, [product.id]: true }));
+    if (nextQty !== currentQty) {
+      setCartQuantities((prev) => ({ ...prev, [product.id]: nextQty }));
+    }
   };
 
   const handleDisabledPlaceOrder = async (): Promise<PlaceOrderResult> => {
@@ -138,6 +172,7 @@ export function AdminAppPreview({
 
   const handleResetPreview = () => {
     setCartQuantities({});
+    setComboOptInIds({});
     setSearchQuery('');
     setActiveTab('home');
     setCartInitialStep('cart');
@@ -254,11 +289,13 @@ export function AdminAppPreview({
                   searchQuery={searchQuery}
                   onSearchChange={setSearchQuery}
                   cartQuantities={cartQuantities}
+                  comboOptInIds={comboOptInIds}
                   totalCartItems={totalCartItems}
                   customerUserId="preview00"
                   onSignOut={() => {}}
                   onIncrementItem={handleIncrementCart}
                   onDecrementItem={handleDecrementCart}
+                  onAddComboItem={handleAddComboItem}
                   onOpenCart={() => {
                     setCartInitialStep('cart');
                     setActiveTab('cart');
@@ -276,10 +313,12 @@ export function AdminAppPreview({
                   initialStep={cartInitialStep}
                   products={activeProducts}
                   cartQuantities={cartQuantities}
+                  comboOptInIds={comboOptInIds}
                   isBlocked={false}
                   hasActiveOrder={false}
                   onIncrementItem={handleIncrementCart}
                   onDecrementItem={handleDecrementCart}
+                  onAddComboItem={handleAddComboItem}
                   onContinueShopping={() => setActiveTab('home')}
                   onPlaceOrder={handleDisabledPlaceOrder}
                   onViewMyOrders={() => setActiveTab('orders')}

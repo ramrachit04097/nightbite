@@ -39,6 +39,8 @@ export enum OrderStatus {
   EXPIRED = 'EXPIRED',
 }
 
+export type ComboConditionType = 'any' | 'category' | 'product';
+
 export interface Product {
   id: string;
   store_id?: StoreId;
@@ -52,6 +54,12 @@ export interface Product {
   reserved_stock: number;
   category_id: string | null;
   is_active: boolean;
+  is_combo_eligible?: boolean;
+  combo_price?: number | null;
+  combo_mrp?: number | null;
+  combo_condition_type?: ComboConditionType;
+  combo_condition_category?: string | null;
+  combo_condition_product_ids?: string[] | null;
   created_at: string;
   updated_at: string;
 }
@@ -65,6 +73,8 @@ export interface OrderItem {
   pack_size_snapshot: string;
   unit_price_snapshot: number;
   unit_original_price_snapshot?: number;
+  unit_mrp_snapshot?: number | null;
+  is_combo_applied?: boolean;
   quantity: number;
   subtotal: number;
 }
@@ -120,6 +130,7 @@ export interface StoreStatus {
 export interface CartItem {
   product_id: string;
   quantity: number;
+  is_combo?: boolean;
 }
 
 export interface PlaceOrderResult {
