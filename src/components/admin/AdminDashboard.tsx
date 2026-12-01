@@ -5,7 +5,6 @@ import {
   CalendarClock,
   ClipboardList,
   Clock,
-  Eye,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -78,7 +77,7 @@ type AdminSection = 'overview' | 'orders' | 'products' | 'inventory' | 'customer
 interface AdminDashboardProps {
   adminStore: StoreId;
   onSignOut: () => Promise<void>;
-  onPreviewStore: () => void;
+  onGoToStore: () => void;
 }
 
 type ReopenMode = 'none' | 'duration' | 'schedule';
@@ -88,7 +87,7 @@ function toLocalDateTimeInputValue(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function AdminDashboard({ adminStore, onSignOut, onPreviewStore }: AdminDashboardProps) {
+export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDashboardProps) {
   const activeStore = getStoreConfig(adminStore);
   const [section, setSection] = useState<AdminSection>('overview');
   const [orderTab, setOrderTab] = useState<AdminOrderTab>('ALL');
@@ -459,11 +458,11 @@ export function AdminDashboard({ adminStore, onSignOut, onPreviewStore }: AdminD
         <div className="border-t border-neutral-200 p-3 space-y-1">
           <button
             type="button"
-            onClick={onPreviewStore}
-            className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 transition-colors"
+            onClick={onGoToStore}
+            className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-xs font-medium text-neutral-600 hover:bg-neutral-100"
           >
-            <Eye className="w-4 h-4" />
-            <span>Preview User Store</span>
+            <Store className="w-4 h-4" />
+            <span>Customer Storefront</span>
           </button>
           <button
             type="button"
