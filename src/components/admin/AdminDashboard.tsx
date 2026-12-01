@@ -5,6 +5,7 @@ import {
   CalendarClock,
   ClipboardList,
   Clock,
+  Eye,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -71,8 +72,9 @@ import { AdminInventoryPanel } from './AdminInventoryPanel';
 import { AdminOrdersPanel, type AdminOrderTab } from './AdminOrdersPanel';
 import { AdminOverview } from './AdminOverview';
 import { AdminProductsPanel } from './AdminProductsPanel';
+import { AdminAppPreview } from './AdminAppPreview';
 
-type AdminSection = 'overview' | 'orders' | 'products' | 'inventory' | 'customers';
+type AdminSection = 'overview' | 'orders' | 'products' | 'inventory' | 'customers' | 'preview';
 
 interface AdminDashboardProps {
   adminStore: StoreId;
@@ -406,6 +408,7 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
     { id: 'products', label: 'Products', Icon: Package },
     { id: 'inventory', label: 'Inventory', Icon: Boxes },
     { id: 'customers', label: 'Customers', Icon: Users },
+    { id: 'preview', label: 'App Preview', Icon: Eye },
   ];
 
   const pendingCount = orders.filter(
@@ -778,6 +781,15 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                     await toggleBlockCustomerAdmin(userId, block);
                     await loadCustomers();
                   }}
+                />
+              )}
+
+              {section === 'preview' && (
+                <AdminAppPreview
+                  adminStore={adminStore}
+                  adminProducts={products}
+                  adminStoreStatus={storeStatus}
+                  serverOffsetMs={serverOffsetMs}
                 />
               )}
             </>

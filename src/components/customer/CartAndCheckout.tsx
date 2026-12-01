@@ -32,6 +32,7 @@ interface CartAndCheckoutProps {
   onContinueShopping: () => void;
   onPlaceOrder: () => Promise<PlaceOrderResult>;
   onViewMyOrders: () => void;
+  previewMode?: boolean;
 }
 
 const MAX_PER_PRODUCT = 5;
@@ -48,6 +49,7 @@ export function CartAndCheckout({
   onContinueShopping,
   onPlaceOrder,
   onViewMyOrders,
+  previewMode = false,
 }: CartAndCheckoutProps) {
   const activeStore = getStoreConfig(selectedStore);
 
@@ -88,6 +90,7 @@ export function CartAndCheckout({
   const [confirmedOrder, setConfirmedOrder] = useState<PlaceOrderResult | null>(null);
 
   const handleConfirmOrder = async () => {
+    if (previewMode) return;
     setError(null);
     setSubmitting(true);
     try {
@@ -244,6 +247,18 @@ export function CartAndCheckout({
       </header>
 
       <main className="mx-auto max-w-2xl px-4 pt-4 space-y-4">
+        {previewMode && (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-lg border border-sky-200 bg-sky-50 p-3.5 text-xs leading-relaxed text-sky-900"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-sky-700" aria-hidden="true" />
+            <span>
+              <strong>Preview Mode:</strong> Real orders cannot be placed here. You can test item quantities, minimum cart limits, and checkout layout.
+            </span>
+          </div>
+        )}
+
         {isBlocked && (
           <div
             role="alert"
@@ -473,23 +488,38 @@ export function CartAndCheckout({
               </span>
             </div>
 
-            <button
-              type="button"
-              disabled={
-                submitting || isBlocked || hasActiveOrder || hardStockIssues.length > 0 || belowMinItems
-              }
-              onClick={handleConfirmOrder}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#0F5132] px-4 text-sm font-semibold tracking-wide text-white transition-colors hover:bg-[#0B3D26] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  <span>PLACING ORDER...</span>
-                </>
-              ) : (
-                <span>PLACE ORDER</span>
-              )}
-            </button>
+            {previewMode ? (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled
+                  className="flex h-12 w-full items-center justify-center rounded-lg border border-neutral-300 bg-neutral-100 px-4 text-xs font-semibold tracking-wide text-neutral-500 cursor-not-allowed"
+                >
+                  PREVIEW ONLY · ORDERING DISABLED
+                </button>
+                <p className="text-center text-[11px] text-neutral-500">
+                  Real orders are disabled in Admin App Preview.
+                </p>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={
+                  submitting || isBlocked || hasActiveOrder || hardStockIssues.length > 0 || belowMinItems
+                }
+                onClick={handleConfirmOrder}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#0F5132] px-4 text-sm font-semibold tracking-wide text-white transition-colors hover:bg-[#0B3D26] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    <span>PLACING ORDER...</span>
+                  </>
+                ) : (
+                  <span>PLACE ORDER</span>
+                )}
+              </button>
+            )}
           </div>
         )}
       </main>

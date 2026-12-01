@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Eye, Loader2 } from 'lucide-react';
 import { getSupabase, initSupabase } from './lib/supabase';
 import {
   cancelOrderCustomer,
@@ -82,6 +82,7 @@ export default function App() {
   const [selectedStore, setSelectedStore] = useState<StoreId>(() => getInitialStore());
   const [customerUserId, setCustomerUserId] = useState<string | null>(null);
   const [adminStore, setAdminStore] = useState<StoreId | null>(null);
+  const [isAdminPreviewing, setIsAdminPreviewing] = useState(false);
 
   const [guestLoading, setGuestLoading] = useState(false);
   const [guestError, setGuestError] = useState<string | null>(null);
@@ -649,6 +650,7 @@ export default function App() {
     await signOut();
     setAdminStore(null);
     setCustomerUserId(null);
+    setIsAdminPreviewing(false);
     navigate('customer');
   };
 
@@ -803,13 +805,17 @@ export default function App() {
     );
   }
 
-  if (route === 'admin-dashboard' && adminStore) {
+  if (route === 'admin-dashboard' && adminStore && !isAdminPreviewing) {
     return (
       <>
         <AdminDashboard
           adminStore={adminStore}
           onSignOut={handleAdminSignOut}
-          onGoToStore={() => void handleAdminSignOut()}
+          onPreviewStore={() => {
+            setSelectedStore(adminStore);
+            setIsAdminPreviewing(true);
+            setActiveTab('home');
+          }}
         />
         <OfflineIndicator />
       </>
@@ -857,9 +863,9 @@ export default function App() {
     />
   ) : null;
 
-  // When store is closed, show live closed screen with timer & admin message (still allow viewing Orders tab)
+  // When store is closed, show live closed screen with timer & admin message (still allow viewing Orders tab, unless previewing as admin)
   const storeIsOpenNow = isStoreCurrentlyOpen(storeStatus, storeClockMs);
-  if (!storeIsOpenNow && activeTab !== 'orders') {
+  if (!storeIsOpenNow && !isAdminPreviewing && activeTab !== 'orders') {
     return (
       <>
         <StoreClosedView
@@ -886,8 +892,28 @@ export default function App() {
     );
   }
 
+  const adminPreviewBanner = isAdminPreviewing && adminStore ? (
+    <div className="bg-[#0F5132] text-white px-4 py-3 text-xs sm:text-sm font-medium flex items-center justify-between shadow-lg sticky top-0 z-50">
+      <div className="flex items-center gap-2.5">
+        <span className="bg-white/20 text-emerald-100 text-xs px-2 py-0.5 rounded font-mono font-bold">ADMIN PREVIEW</span>
+        <span>
+          Previewing <strong>{getStoreConfig(adminStore).name}</strong> Store (Store is currently{' '}
+          {storeIsOpenNow ? 'OPEN' : 'CLOSED'})
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={() => setIsAdminPreviewing(false)}
+        className="bg-white text-[#0F5132] hover:bg-emerald-50 px-3.5 py-1.5 rounded text-xs font-bold shadow transition-colors flex items-center gap-1.5"
+      >
+        <span>← Back to Admin Dashboard</span>
+      </button>
+    </div>
+  ) : null;
+
   return (
     <>
+      {adminPreviewBanner}
       {activeTab === 'home' && (
         <CustomerMarketplace
           selectedStore={selectedStore}
