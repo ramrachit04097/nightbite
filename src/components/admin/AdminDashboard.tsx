@@ -790,6 +790,7 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                   adminProducts={products}
                   adminStoreStatus={storeStatus}
                   serverOffsetMs={serverOffsetMs}
+                  onExitPreview={() => setSection('overview')}
                 />
               )}
             </>
