@@ -288,6 +288,8 @@ export function AdminAppPreview({
                   loading={previewStore !== adminStore && loadingOtherStore}
                   searchQuery={searchQuery}
                   onSearchChange={setSearchQuery}
+                  alertMessage={activeStoreStatus.alert_message}
+                  alertMessages={activeStoreStatus.alert_messages}
                   cartQuantities={cartQuantities}
                   comboOptInIds={comboOptInIds}
                   totalCartItems={totalCartItems}

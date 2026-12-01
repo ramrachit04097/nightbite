@@ -1,6 +1,21 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, Minus, Plus, Search, ShoppingBag, User, X } from 'lucide-react';
-import { getStoreConfig, type Product, type StoreId } from '../../types/database';
+import {
+  BellRing,
+  ChevronRight,
+  Minus,
+  Plus,
+  Search,
+  ShoppingBag,
+  User,
+  X,
+} from 'lucide-react';
+import {
+  DEFAULT_ANIMATED_MESSAGES,
+  getAnimatedMessageTheme,
+  getStoreConfig,
+  type Product,
+  type StoreId,
+} from '../../types/database';
 import { evaluateCartCombos } from '../../utils/combo';
 import {
   formatINR,
@@ -20,6 +35,8 @@ interface CustomerMarketplaceProps {
   loading: boolean;
   searchQuery: string;
   onSearchChange: (q: string) => void;
+  alertMessage?: string;
+  alertMessages?: string[];
   cartQuantities: Record<string, number>;
   comboOptInIds: Record<string, boolean>;
   totalCartItems: number;
@@ -41,6 +58,8 @@ export function CustomerMarketplace({
   loading,
   searchQuery,
   onSearchChange,
+  alertMessage = '',
+  alertMessages,
   cartQuantities,
   comboOptInIds,
   totalCartItems,
@@ -94,10 +113,45 @@ export function CustomerMarketplace({
   };
 
   const shortId = customerUserId ? customerUserId.slice(0, 8) : 'guest';
+  const trimmedAlert = alertMessage.trim();
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  const rawMessages =
+    alertMessages !== undefined
+      ? alertMessages.map((m) => m.trim()).filter(Boolean)
+      : [
+          ...(trimmedAlert ? [trimmedAlert] : []),
+          ...DEFAULT_ANIMATED_MESSAGES,
+        ];
+
+  const notices = rawMessages.map((text, idx) => ({
+    id: `notice-${idx}`,
+    text,
+    theme: getAnimatedMessageTheme(idx),
+  }));
+
+  const [noticeIndex, setNoticeIndex] = useState(0);
+  const [noticePaused, setNoticePaused] = useState(false);
+  const noticesKey = rawMessages.join('||');
+
+  useEffect(() => {
+    setNoticeIndex(0);
+  }, [noticesKey, selectedStore]);
+
+  useEffect(() => {
+    if (notices.length <= 1 || noticePaused) return;
+    const timer = window.setInterval(() => {
+      setNoticeIndex((prev) => (prev + 1) % notices.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [notices.length, noticePaused]);
+
+  const activeNoticeIndex = notices.length > 0 ? noticeIndex % notices.length : 0;
+  const activeNotice = notices[activeNoticeIndex] ?? null;
 
   return (
     <div className={`min-h-screen bg-white ${totalCartItems > 0 ? 'pb-36' : 'pb-20'}`}>
-      {/* Compact Sticky Top Header with User Logo & Generated ID */}
+      {/* Compact Sticky Top Header with Search Button, User ID & Cart */}
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
           <div className="flex items-center gap-2 min-w-0">
@@ -107,7 +161,27 @@ export function CustomerMarketplace({
           <div className="flex items-center gap-2">
             <PWAInstallButton compact />
 
-            {/* User Profile Badge (No Logout button) */}
+            {/* Search Button (to the left of user profile ID) */}
+            <button
+              type="button"
+              onClick={() => setSearchOpen((prev) => !prev)}
+              aria-label="Search snacks"
+              className={`relative inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors shrink-0 ${
+                searchQuery || searchOpen
+                  ? 'border-[#0F5132] bg-emerald-50 text-[#0F5132]'
+                  : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
+              }`}
+            >
+              <Search className="w-4 h-4 text-[#0F5132]" aria-hidden="true" />
+              <span className="hidden sm:inline">Search</span>
+              {searchQuery && (
+                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#0F5132] text-[10px] font-bold text-white">
+                  1
+                </span>
+              )}
+            </button>
+
+            {/* User Profile Badge */}
             <div className="flex items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-xs text-neutral-700">
               <div className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0F5132] text-white">
                 <User className="w-3 h-3" />
@@ -131,51 +205,100 @@ export function CustomerMarketplace({
             </button>
           </div>
         </div>
+
+        {/* Collapsible Search Input Bar */}
+        {(searchOpen || searchQuery) && (
+          <div className="border-t border-neutral-100 bg-neutral-50 px-4 py-2.5">
+            <div className="mx-auto max-w-6xl relative">
+              <Search
+                className="pointer-events-none absolute left-3.5 top-1/2 w-4 h-4 -translate-y-1/2 text-neutral-400"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder="Search snacks, chips, chocolates..."
+                aria-label="Search snacks"
+                className="h-10 w-full rounded-lg border border-neutral-200 bg-white pl-10 pr-10 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-[#0F5132] focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-neutral-400 hover:text-neutral-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-3">
-        <div className="mb-3 flex items-center justify-between">
-          <StoreSelector
-            compact
-            selectedStore={selectedStore}
-            onSelectStore={onSelectStore}
-          />
-        </div>
-        {/* Search Bar */}
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute left-3.5 top-1/2 w-4 h-4 -translate-y-1/2 text-neutral-400"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search snacks, chips, chocolates..."
-            aria-label="Search snacks"
-            className="h-10 w-full rounded-lg border border-neutral-200 bg-neutral-50 pl-10 pr-10 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-[#0F5132] focus:bg-white focus:outline-none"
-          />
-          {searchQuery && (
+        <div className="mb-3 flex items-center justify-between gap-2.5">
+          <div className="shrink-0">
+            <StoreSelector
+              compact
+              selectedStore={selectedStore}
+              onSelectStore={onSelectStore}
+            />
+          </div>
+
+          {activeNotice && (
             <button
               type="button"
-              onClick={() => onSearchChange('')}
-              aria-label="Clear search"
-              className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-neutral-400 hover:text-neutral-700"
+              onClick={() => setNoticeIndex((prev) => (prev + 1) % notices.length)}
+              onMouseEnter={() => setNoticePaused(true)}
+              onMouseLeave={() => setNoticePaused(false)}
+              aria-live="polite"
+              title="Tap to view next message"
+              className={`flex min-w-0 flex-1 items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-left transition-all duration-300 ${activeNotice.theme.containerClass}`}
             >
-              <X className="w-4 h-4" />
+              <div
+                key={`${activeNotice.id}-${activeNoticeIndex}-${activeNotice.text}`}
+                className="animate-ticker-flip flex min-w-0 flex-1 items-center gap-2"
+              >
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${activeNotice.theme.iconWrapClass}`}
+                  aria-hidden="true"
+                >
+                  <BellRing className="h-3.5 w-3.5" strokeWidth={2.2} />
+                </span>
+                <span
+                  className={`min-w-0 flex-1 text-xs sm:text-[13px] leading-snug line-clamp-2 break-words ${activeNotice.theme.textClass}`}
+                >
+                  {activeNotice.text}
+                </span>
+              </div>
+
+              {notices.length > 1 && (
+                <span className="flex shrink-0 items-center gap-1" aria-hidden="true">
+                  {notices.map((n, idx) => (
+                    <span
+                      key={n.id}
+                      className={`h-1.5 rounded-full transition-all duration-300 ${
+                        idx === activeNoticeIndex
+                          ? `w-3 ${activeNotice.theme.barActiveClass}`
+                          : `w-1.5 ${activeNotice.theme.barInactiveClass}`
+                      }`}
+                    />
+                  ))}
+                </span>
+              )}
             </button>
           )}
         </div>
 
         {/* Product Section */}
-        <section className="mt-4" aria-labelledby="snacks-heading">
+        <section className="mt-3" aria-labelledby="snacks-heading">
           <div className="mb-3">
             <h1 id="snacks-heading" className="font-display text-base font-bold text-neutral-900">
               Snacks &amp; More
             </h1>
-            <p className="mt-2 rounded-lg border border-emerald-200/80 bg-emerald-50/60 px-3 py-2 text-xs font-medium text-neutral-700">
-              🔄 Items may be restocked if an order is cancelled. Keep checking the store for availability!
-            </p>
           </div>
 
           {loading ? (

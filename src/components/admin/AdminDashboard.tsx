@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  BellRing,
   Boxes,
   CalendarClock,
   ClipboardList,
@@ -10,10 +11,14 @@ import {
   Loader2,
   LogOut,
   MapPin,
+  Megaphone,
   Moon,
   Package,
+  Plus,
   RefreshCw,
+  RotateCcw,
   Store,
+  Trash2,
   Users,
   Volume2,
   VolumeX,
@@ -21,6 +26,7 @@ import {
 } from 'lucide-react';
 import { getSupabase } from '../../lib/supabase';
 import {
+  bulkAdjustProductPricesAdmin,
   cancelOrderAdmin,
   confirmCollectionAdmin,
   createProductAdmin,
@@ -38,6 +44,7 @@ import {
   getServerStatus,
   resetInvestmentAdmin,
   resetRevenueAdmin,
+  setAlertMessagesAdmin,
   setPickupLocationAdmin,
   setStoreStatusAdmin,
   toggleBlockCustomerAdmin,
@@ -46,6 +53,8 @@ import {
   uploadProductImage,
 } from '../../services/nightbiteApi';
 import {
+  DEFAULT_ANIMATED_MESSAGES,
+  getAnimatedMessageTheme,
   getStoreConfig,
   OrderStatus,
   type CustomerSummary,
@@ -126,6 +135,10 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
   const [pickupDraft, setPickupDraft] = useState(DEFAULT_PICKUP_LOCATION);
   const [pickupSaving, setPickupSaving] = useState(false);
   const [pickupError, setPickupError] = useState<string | null>(null);
+  const [animatedModalOpen, setAnimatedModalOpen] = useState(false);
+  const [animatedMessagesDraft, setAnimatedMessagesDraft] = useState<string[]>([]);
+  const [animatedSaving, setAnimatedSaving] = useState(false);
+  const [animatedError, setAnimatedError] = useState<string | null>(null);
   const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted());
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
   const autoReopenTriggeredForRef = useRef<string | null>(null);
@@ -133,17 +146,25 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
   const loadOrdersAndProducts = useCallback(async () => {
     try {
       await expireOverdueOrders();
-      const [statusData, ordersData, productsData, resetAt, totalRev, invResetAt, totalInv, currentStoreStatus] =
-        await Promise.all([
-          getServerStatus(adminStore),
-          fetchAllOrdersAdmin(adminStore),
-          fetchAllProductsAdmin(adminStore),
-          fetchRevenueResetAtAdmin(adminStore),
-          fetchTotalRevenueAdmin(),
-          fetchInvestmentResetAtAdmin(adminStore),
-          fetchTotalInvestmentAdmin(),
-          fetchStoreStatus(adminStore),
-        ]);
+      const [
+        statusData,
+        ordersData,
+        productsData,
+        resetAt,
+        totalRev,
+        invResetAt,
+        totalInv,
+        currentStoreStatus,
+      ] = await Promise.all([
+        getServerStatus(adminStore),
+        fetchAllOrdersAdmin(adminStore),
+        fetchAllProductsAdmin(adminStore),
+        fetchRevenueResetAtAdmin(adminStore),
+        fetchTotalRevenueAdmin(),
+        fetchInvestmentResetAtAdmin(adminStore),
+        fetchTotalInvestmentAdmin(),
+        fetchStoreStatus(adminStore),
+      ]);
       setServerOffsetMs(new Date(statusData.server_now).getTime() - Date.now());
 
       if (knownOrderIdsRef.current === null) {
@@ -402,6 +423,37 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
     }
   };
 
+  const effectiveAnimatedMessages =
+    storeStatus.alert_messages !== undefined
+      ? storeStatus.alert_messages.map((m) => m.trim()).filter(Boolean)
+      : [
+          ...(storeStatus.alert_message?.trim() ? [storeStatus.alert_message.trim()] : []),
+          ...DEFAULT_ANIMATED_MESSAGES,
+        ];
+
+  const openAnimatedModal = () => {
+    setAnimatedError(null);
+    setAnimatedMessagesDraft(
+      effectiveAnimatedMessages.length > 0 ? [...effectiveAnimatedMessages] : [''],
+    );
+    setAnimatedModalOpen(true);
+  };
+
+  const handleSaveAnimatedMessages = async (nextMessages: string[]) => {
+    setAnimatedError(null);
+    setAnimatedSaving(true);
+    try {
+      const cleaned = nextMessages.map((m) => m.trim()).filter(Boolean);
+      const updated = await setAlertMessagesAdmin(adminStore, cleaned);
+      setStoreStatus(updated);
+      setAnimatedModalOpen(false);
+    } catch (err) {
+      setAnimatedError(extractErrorMessage(err, 'Failed to update animated messages.'));
+    } finally {
+      setAnimatedSaving(false);
+    }
+  };
+
   const navItems: { id: AdminSection; label: string; Icon: typeof LayoutDashboard }[] = [
     { id: 'overview', label: 'Overview', Icon: LayoutDashboard },
     { id: 'orders', label: 'Orders', Icon: ClipboardList },
@@ -506,6 +558,35 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                 <MapPin className="w-3.5 h-3.5 text-[#0F5132] shrink-0" aria-hidden="true" />
                 <span className="truncate">{storeStatus.pickup_location}</span>
                 <span className="text-[10px] font-semibold text-[#0F5132] shrink-0">Edit</span>
+              </button>
+
+              {/* Customer Animated Message Button */}
+              <button
+                type="button"
+                onClick={openAnimatedModal}
+                title={
+                  effectiveAnimatedMessages.length > 0
+                    ? `${effectiveAnimatedMessages.length} animated message${effectiveAnimatedMessages.length === 1 ? '' : 's'} cycling every 5s`
+                    : 'Add and edit animated messages shown on the customer dashboard'
+                }
+                className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors ${
+                  effectiveAnimatedMessages.length > 0
+                    ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                    : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
+                }`}
+              >
+                <Megaphone
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    effectiveAnimatedMessages.length > 0 ? 'text-amber-600' : 'text-neutral-500'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>Animated Message</span>
+                {effectiveAnimatedMessages.length > 0 && (
+                  <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] font-bold text-white tabular-nums">
+                    {effectiveAnimatedMessages.length}
+                  </span>
+                )}
               </button>
 
               {/* Live Store Open / Store Close / Schedule Open Buttons */}
@@ -758,6 +839,16 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                   onUpdateProduct={async (productId, payload) => {
                     await updateProductAdmin(productId, payload);
                     await loadOrdersAndProducts();
+                  }}
+                  onBulkAdjustPrices={async (productIds, amount, idempotencyKey) => {
+                    const res = await bulkAdjustProductPricesAdmin(
+                      adminStore,
+                      productIds,
+                      amount,
+                      idempotencyKey,
+                    );
+                    await loadOrdersAndProducts();
+                    return res;
                   }}
                   onUploadImage={uploadProductImage}
                 />
@@ -1100,6 +1191,196 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                 {pickupSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Save Location</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Customer Animated Message Modal */}
+      {animatedModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="animated-message-title"
+        >
+          <div className="w-full max-w-lg rounded-lg border border-neutral-200 bg-white p-6 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2
+                  id="animated-message-title"
+                  className="font-display text-base font-bold text-neutral-900"
+                >
+                  Animated Message
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-neutral-500">
+                  Add or edit messages shown beside the hostel selector on the customer dashboard. Messages automatically flip every 5 seconds.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={animatedSaving}
+                onClick={() => setAnimatedModalOpen(false)}
+                aria-label="Cancel"
+                className="rounded-md p-1 text-neutral-400 hover:text-neutral-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {animatedError && (
+              <div
+                role="alert"
+                className="mt-3 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{animatedError}</span>
+              </div>
+            )}
+
+            <div className="mt-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-neutral-700">
+                  Messages ({animatedMessagesDraft.filter((m) => m.trim()).length} active)
+                </span>
+                <button
+                  type="button"
+                  disabled={animatedSaving}
+                  onClick={() => setAnimatedMessagesDraft((prev) => [...prev, ''])}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-semibold text-[#0F5132] hover:bg-emerald-100 disabled:opacity-50"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Add Message</span>
+                </button>
+              </div>
+
+              {animatedMessagesDraft.length === 0 ? (
+                <div className="rounded-md border border-dashed border-neutral-300 bg-neutral-50 p-4 text-center text-xs text-neutral-500">
+                  No messages left. Click &ldquo;Add Message&rdquo; to create one, or save to hide the animated ticker.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {animatedMessagesDraft.map((msg, index) => (
+                    <div
+                      key={index}
+                      className="flex items-start gap-2 rounded-md border border-neutral-200 bg-neutral-50/70 p-2.5"
+                    >
+                      <span className="mt-1.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-neutral-200 text-[10px] font-bold text-neutral-700 tabular-nums">
+                        {index + 1}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <textarea
+                          rows={2}
+                          maxLength={140}
+                          value={msg}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setAnimatedMessagesDraft((prev) =>
+                              prev.map((item, idx) => (idx === index ? val : item)),
+                            );
+                          }}
+                          placeholder="e.g. Items may be restocked if an order is cancelled. Keep checking!"
+                          aria-label={`Animated message ${index + 1}`}
+                          className="w-full rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-[#0F5132] focus:outline-none"
+                        />
+                        <div className="mt-0.5 text-right text-[10px] text-neutral-400 tabular-nums">
+                          {msg.trim().length}/140
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={animatedSaving}
+                        onClick={() =>
+                          setAnimatedMessagesDraft((prev) => prev.filter((_, idx) => idx !== index))
+                        }
+                        aria-label={`Remove message ${index + 1}`}
+                        title="Remove message"
+                        className="mt-1 rounded-md p-1.5 text-neutral-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {animatedMessagesDraft.some((m) => m.trim()) && (
+              <div className="mt-4">
+                <span className="block text-[11px] font-medium text-neutral-500 mb-1.5">
+                  Customer Ticker Preview (each message has a unique style · cycles every 5s)
+                </span>
+                <div className="space-y-1.5">
+                  {animatedMessagesDraft
+                    .map((m) => m.trim())
+                    .filter(Boolean)
+                    .map((text, idx) => {
+                      const theme = getAnimatedMessageTheme(idx);
+                      return (
+                        <div
+                          key={idx}
+                          className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 ${theme.containerClass}`}
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-2">
+                            <span
+                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${theme.iconWrapClass}`}
+                              aria-hidden="true"
+                            >
+                              <BellRing className="h-3.5 w-3.5" strokeWidth={2.2} />
+                            </span>
+                            <p className={`min-w-0 flex-1 text-xs leading-snug break-words ${theme.textClass}`}>
+                              {text}
+                            </p>
+                          </div>
+                          <span className="shrink-0 text-[10px] font-semibold opacity-75 tabular-nums">
+                            #{idx + 1}
+                          </span>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={animatedSaving}
+                  onClick={() => setAnimatedMessagesDraft([...DEFAULT_ANIMATED_MESSAGES])}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-50 px-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Reset Defaults</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={animatedSaving}
+                  onClick={() => void handleSaveAnimatedMessages([])}
+                  className="min-h-[36px] rounded-md border border-red-200 bg-red-50 px-2.5 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
+                >
+                  Hide All
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={animatedSaving}
+                  onClick={() => setAnimatedModalOpen(false)}
+                  className="min-h-[40px] rounded-md border border-neutral-300 bg-white px-4 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={animatedSaving}
+                  onClick={() => void handleSaveAnimatedMessages(animatedMessagesDraft)}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-md bg-[#0F5132] px-4 text-xs font-semibold text-white hover:bg-[#0B3D26] disabled:opacity-60"
+                >
+                  {animatedSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Save Messages</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

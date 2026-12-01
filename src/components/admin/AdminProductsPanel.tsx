@@ -1,6 +1,20 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
-import { AlertCircle, Edit2, Loader2, Plus, Tag, Upload, X } from 'lucide-react';
-import type { ComboConditionType, Product } from '../../types/database';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Edit2,
+  IndianRupee,
+  Loader2,
+  Plus,
+  Tag,
+  Upload,
+  X,
+} from 'lucide-react';
+import type {
+  BulkPriceAdjustmentResult,
+  ComboConditionType,
+  Product,
+} from '../../types/database';
 import type { ProductUpsertPayload } from '../../services/nightbiteApi';
 import { extractErrorMessage, formatINR, getAvailableStock } from '../../utils/format';
 import { getProductComboMrp, isComboConfigured } from '../../utils/combo';
@@ -11,6 +25,11 @@ interface AdminProductsPanelProps {
   products: Product[];
   onCreateProduct: (payload: ProductUpsertPayload) => Promise<void>;
   onUpdateProduct: (productId: string, payload: Partial<ProductUpsertPayload>) => Promise<void>;
+  onBulkAdjustPrices: (
+    productIds: string[],
+    amount: number,
+    idempotencyKey: string,
+  ) => Promise<BulkPriceAdjustmentResult>;
   onUploadImage: (file: File) => Promise<string>;
 }
 
@@ -18,6 +37,7 @@ export function AdminProductsPanel({
   products,
   onCreateProduct,
   onUpdateProduct,
+  onBulkAdjustPrices,
   onUploadImage,
 }: AdminProductsPanelProps) {
   const [modalOpen, setModalOpen] = useState(false);
@@ -25,6 +45,57 @@ export function AdminProductsPanel({
   const [toggleTarget, setToggleTarget] = useState<Product | null>(null);
   const [toggling, setToggling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [successNotice, setSuccessNotice] = useState<string | null>(null);
+
+  const [rawSelectedIds, setRawSelectedIds] = useState<Set<string>>(() => new Set());
+  const [adjustModalKey, setAdjustModalKey] = useState<string | null>(null);
+  const selectAllRef = useRef<HTMLInputElement>(null);
+
+  const productIdsSet = useMemo(() => new Set(products.map((p) => p.id)), [products]);
+  const selectedIds = useMemo(() => {
+    const next = new Set<string>();
+    for (const id of rawSelectedIds) {
+      if (productIdsSet.has(id)) next.add(id);
+    }
+    return next;
+  }, [rawSelectedIds, productIdsSet]);
+
+  const selectedProducts = useMemo(
+    () => products.filter((p) => selectedIds.has(p.id)),
+    [products, selectedIds],
+  );
+
+  const allSelected = products.length > 0 && selectedIds.size === products.length;
+  const someSelected = selectedIds.size > 0 && selectedIds.size < products.length;
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someSelected;
+    }
+  }, [someSelected]);
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setRawSelectedIds(new Set());
+    } else {
+      setRawSelectedIds(new Set(products.map((p) => p.id)));
+    }
+  };
+
+  const toggleProductSelection = (productId: string) => {
+    setRawSelectedIds((prev) => {
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (productIdsSet.has(id)) next.add(id);
+      }
+      if (next.has(productId)) {
+        next.delete(productId);
+      } else {
+        next.add(productId);
+      }
+      return next;
+    });
+  };
 
   const openAddModal = () => {
     setEditingProduct(null);
@@ -34,6 +105,13 @@ export function AdminProductsPanel({
   const openEditModal = (product: Product) => {
     setEditingProduct(product);
     setModalOpen(true);
+  };
+
+  const openAdjustPriceModal = () => {
+    if (selectedProducts.length === 0) return;
+    setError(null);
+    setSuccessNotice(null);
+    setAdjustModalKey(crypto.randomUUID());
   };
 
   const handleToggleActive = async () => {
@@ -53,25 +131,68 @@ export function AdminProductsPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-sm font-semibold text-neutral-900">
             Product Catalog
           </h2>
           <p className="text-xs text-neutral-500">
-            Add snacks, upload photos, and adjust pricing. Historical orders keep their original prices.
+            Select products to adjust prices in bulk, or manage catalog items. Historical orders keep their original prices.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openAddModal}
-          className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[#0F5132] px-4 text-xs font-semibold text-white hover:bg-[#0B3D26] shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add Product</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={selectedIds.size === 0}
+            onClick={openAdjustPriceModal}
+            title={
+              selectedIds.size === 0
+                ? 'Select at least one product below to adjust prices'
+                : `Adjust price for ${selectedIds.size} selected ${selectedIds.size === 1 ? 'product' : 'products'}`
+            }
+            className={`inline-flex h-10 items-center gap-1.5 rounded-md border px-3.5 text-xs font-semibold transition-colors ${
+              selectedIds.size > 0
+                ? 'border-[#0F5132] bg-emerald-50 text-[#0F5132] hover:bg-[#0F5132] hover:text-white'
+                : 'border-neutral-200 bg-white text-neutral-400 cursor-not-allowed'
+            }`}
+          >
+            <IndianRupee className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>
+              Adjust Price{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[#0F5132] px-4 text-xs font-semibold text-white hover:bg-[#0B3D26]"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Product</span>
+          </button>
+        </div>
       </div>
+
+      {successNotice && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-950"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-[#0F5132]" aria-hidden="true" />
+            <span className="break-words">{successNotice}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setSuccessNotice(null)}
+            aria-label="Dismiss notification"
+            className="rounded p-0.5 text-emerald-700 hover:bg-emerald-100"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {error && (
         <div
@@ -83,101 +204,268 @@ export function AdminProductsPanel({
         </div>
       )}
 
+      {products.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-neutral-50/70 px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-neutral-700 select-none">
+              <input
+                ref={selectAllRef}
+                type="checkbox"
+                checked={allSelected}
+                onChange={toggleSelectAll}
+                className="h-4 w-4 rounded border-neutral-300 accent-[#0F5132]"
+              />
+              <span>
+                {selectedIds.size > 0
+                  ? `${selectedIds.size} of ${products.length} selected`
+                  : `Select all (${products.length})`}
+              </span>
+            </label>
+
+            {selectedIds.size > 0 && (
+              <button
+                type="button"
+                onClick={() => setRawSelectedIds(new Set())}
+                className="text-xs font-medium text-neutral-500 hover:text-neutral-900 underline-offset-2 hover:underline"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {products.length === 0 ? (
         <div className="rounded-lg border border-neutral-200 bg-white py-12 text-center text-sm text-neutral-500">
           No products added yet. Click &ldquo;Add Product&rdquo; to list your first snack.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-neutral-200 bg-neutral-50 text-xs font-medium text-neutral-500">
-              <tr>
-                <th className="px-4 py-3">Product</th>
-                <th className="px-4 py-3">Pack</th>
-                <th className="px-4 py-3 text-right">Canteen</th>
-                <th className="px-4 py-3 text-right">Selling</th>
-                <th className="px-4 py-3 text-right">Available</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-100">
-              {products.map((product) => {
-                const available = getAvailableStock(product.total_stock, product.reserved_stock);
-                return (
-                  <tr key={product.id} className="hover:bg-neutral-50/70">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <ProductImage
-                          src={product.image_url}
-                          alt={product.name}
-                          compact
-                          className="h-10 w-10 shrink-0 rounded border border-neutral-200"
+        <>
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto rounded-lg border border-neutral-200 bg-white">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-neutral-200 bg-neutral-50 text-xs font-medium text-neutral-500">
+                <tr>
+                  <th className="w-10 px-3 py-3">
+                    <span className="sr-only">Select</span>
+                  </th>
+                  <th className="px-4 py-3">Product</th>
+                  <th className="px-4 py-3">Pack</th>
+                  <th className="px-4 py-3 text-right">Canteen</th>
+                  <th className="px-4 py-3 text-right">Selling</th>
+                  <th className="px-4 py-3 text-right">Available</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-100">
+                {products.map((product) => {
+                  const available = getAvailableStock(product.total_stock, product.reserved_stock);
+                  const isSelected = selectedIds.has(product.id);
+                  return (
+                    <tr
+                      key={product.id}
+                      className={isSelected ? 'bg-emerald-50/40 hover:bg-emerald-50/60' : 'hover:bg-neutral-50/70'}
+                    >
+                      <td className="px-3 py-3 align-middle">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleProductSelection(product.id)}
+                          aria-label={`Select ${product.name}`}
+                          className="h-4 w-4 cursor-pointer rounded border-neutral-300 accent-[#0F5132]"
                         />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <p className="font-medium text-neutral-900 truncate max-w-[200px]">
-                              {product.name}
-                            </p>
-                            {isComboConfigured(product) && (
-                              <span className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#0F5132]">
-                                <Tag className="w-2.5 h-2.5" aria-hidden="true" />
-                                <span>
-                                  Combo {formatINR(Number(product.combo_price))} (MRP{' '}
-                                  {formatINR(getProductComboMrp(product))})
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <ProductImage
+                            src={product.image_url}
+                            alt={product.name}
+                            compact
+                            className="h-10 w-10 shrink-0 rounded border border-neutral-200"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="font-medium text-neutral-900 truncate max-w-[200px]">
+                                {product.name}
+                              </p>
+                              {isComboConfigured(product) && (
+                                <span className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#0F5132]">
+                                  <Tag className="w-2.5 h-2.5" aria-hidden="true" />
+                                  <span>
+                                    Combo {formatINR(Number(product.combo_price))} (MRP{' '}
+                                    {formatINR(getProductComboMrp(product))})
+                                  </span>
                                 </span>
-                              </span>
+                              )}
+                            </div>
+                            {(product.category_id || product.description) && (
+                              <p className="text-xs text-neutral-500 truncate max-w-[240px]">
+                                {product.category_id ? `${product.category_id} · ` : ''}
+                                {product.description}
+                              </p>
                             )}
                           </div>
-                          {(product.category_id || product.description) && (
-                            <p className="text-xs text-neutral-500 truncate max-w-[240px]">
-                              {product.category_id ? `${product.category_id} · ` : ''}
-                              {product.description}
-                            </p>
-                          )}
                         </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-neutral-600">{product.pack_size}</td>
+                      <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-neutral-500">
+                        {formatINR(product.original_price)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-xs font-semibold tabular-nums text-neutral-900">
+                        {formatINR(product.selling_price)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-neutral-900">
+                        {available}
+                      </td>
+                      <td className="px-4 py-3 text-xs font-medium">
+                        <span className={product.is_active ? 'text-[#0F5132]' : 'text-neutral-400'}>
+                          {product.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(product)}
+                            className="inline-flex h-8 items-center gap-1 rounded border border-neutral-300 bg-white px-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setToggleTarget(product)}
+                            className="inline-flex h-8 items-center rounded border border-neutral-300 bg-white px-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                          >
+                            {product.is_active ? 'Deactivate' : 'Activate'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile Product Cards */}
+          <div className="space-y-2.5 md:hidden">
+            {products.map((product) => {
+              const available = getAvailableStock(product.total_stock, product.reserved_stock);
+              const isSelected = selectedIds.has(product.id);
+              return (
+                <div
+                  key={product.id}
+                  className={`rounded-lg border p-3 transition-colors ${
+                    isSelected
+                      ? 'border-[#0F5132] bg-emerald-50/40'
+                      : 'border-neutral-200 bg-white'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleProductSelection(product.id)}
+                      aria-label={`Select ${product.name}`}
+                      className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-neutral-300 accent-[#0F5132]"
+                    />
+                    <ProductImage
+                      src={product.image_url}
+                      alt={product.name}
+                      compact
+                      className="h-11 w-11 shrink-0 rounded border border-neutral-200"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-sm font-semibold text-neutral-900 leading-snug break-words">
+                          {product.name}
+                        </p>
+                        <span
+                          className={`shrink-0 text-[11px] font-semibold ${
+                            product.is_active ? 'text-[#0F5132]' : 'text-neutral-400'
+                          }`}
+                        >
+                          {product.is_active ? 'Active' : 'Inactive'}
+                        </span>
                       </div>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-neutral-600">{product.pack_size}</td>
-                    <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-neutral-500">
-                      {formatINR(product.original_price)}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-xs font-semibold tabular-nums text-neutral-900">
-                      {formatINR(product.selling_price)}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-neutral-900">
-                      {available}
-                    </td>
-                    <td className="px-4 py-3 text-xs font-medium">
-                      <span className={product.is_active ? 'text-[#0F5132]' : 'text-neutral-400'}>
-                        {product.is_active ? 'Active' : 'Inactive'}
+                      <p className="text-xs text-neutral-500">
+                        {product.pack_size}
+                        {product.category_id ? ` · ${product.category_id}` : ''}
+                      </p>
+                      {isComboConfigured(product) && (
+                        <span className="mt-1 inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#0F5132]">
+                          <Tag className="w-2.5 h-2.5" aria-hidden="true" />
+                          <span>
+                            Combo {formatINR(Number(product.combo_price))} (MRP{' '}
+                            {formatINR(getProductComboMrp(product))})
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-2.5">
+                    <div className="flex items-center gap-3 text-xs">
+                      <span className="font-mono font-bold tabular-nums text-neutral-900">
+                        Selling {formatINR(product.selling_price)}
                       </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(product)}
-                          className="inline-flex h-8 items-center gap-1 rounded border border-neutral-300 bg-white px-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
-                        >
-                          <Edit2 className="w-3 h-3" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setToggleTarget(product)}
-                          className="inline-flex h-8 items-center rounded border border-neutral-300 bg-white px-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
-                        >
-                          {product.is_active ? 'Deactivate' : 'Activate'}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                      <span className="font-mono tabular-nums text-neutral-500">
+                        Canteen {formatINR(product.original_price)}
+                      </span>
+                      <span className="font-mono tabular-nums text-neutral-600">
+                        Avail {available}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(product)}
+                        className="inline-flex h-8 items-center gap-1 rounded border border-neutral-300 bg-white px-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setToggleTarget(product)}
+                        className="inline-flex h-8 items-center rounded border border-neutral-300 bg-white px-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                      >
+                        {product.is_active ? 'Deactivate' : 'Activate'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {adjustModalKey && selectedProducts.length > 0 && (
+        <BulkPriceAdjustModal
+          selectedProducts={selectedProducts}
+          idempotencyKey={adjustModalKey}
+          onClose={() => setAdjustModalKey(null)}
+          onConfirm={async (signedAmount) => {
+            const result = await onBulkAdjustPrices(
+              selectedProducts.map((p) => p.id),
+              signedAmount,
+              adjustModalKey,
+            );
+            setAdjustModalKey(null);
+            setRawSelectedIds(new Set());
+            const absAmt = Math.abs(result.adjustment_amount);
+            const sign = result.adjustment_amount >= 0 ? '+' : '−';
+            setSuccessNotice(
+              `Updated selling price for ${result.updated_count} ${
+                result.updated_count === 1 ? 'product' : 'products'
+              } (${sign}${formatINR(absAmt)} each).`,
+            );
+          }}
+        />
       )}
 
       {modalOpen && (
@@ -795,6 +1083,289 @@ function ProductFormModal({
             >
               {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>{product ? 'Save Changes' : 'Create Product'}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+type PriceAdjustMode = 'increase' | 'decrease';
+
+interface BulkPriceAdjustModalProps {
+  selectedProducts: Product[];
+  idempotencyKey: string;
+  onClose: () => void;
+  onConfirm: (signedAmount: number) => Promise<void>;
+}
+
+function BulkPriceAdjustModal({
+  selectedProducts,
+  idempotencyKey: _idempotencyKey,
+  onClose,
+  onConfirm,
+}: BulkPriceAdjustModalProps) {
+  const [mode, setMode] = useState<PriceAdjustMode>('increase');
+  const [amountInput, setAmountInput] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inFlightRef = useRef(false);
+
+  const parsedAmount = amountInput.trim() === '' ? NaN : Number(amountInput);
+  const roundedAmount = Number.isFinite(parsedAmount)
+    ? Math.round(parsedAmount * 100) / 100
+    : NaN;
+  const isValidAmount =
+    Number.isFinite(roundedAmount) && roundedAmount > 0 && roundedAmount <= 10000;
+  const signedDelta = isValidAmount
+    ? mode === 'increase'
+      ? roundedAmount
+      : -roundedAmount
+    : 0;
+
+  const hasNegativeResult =
+    isValidAmount &&
+    selectedProducts.some(
+      (p) => Math.round((Number(p.selling_price) + signedDelta) * 100) / 100 < 0,
+    );
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (inFlightRef.current || submitting) return;
+
+    if (!Number.isFinite(roundedAmount) || roundedAmount <= 0) {
+      setError('Enter a valid positive amount greater than ₹0.');
+      return;
+    }
+    if (roundedAmount > 10000) {
+      setError('Adjustment amount cannot exceed ₹10,000 in a single change.');
+      return;
+    }
+    if (hasNegativeResult) {
+      setError('Decrease amount is too large — product prices cannot go below ₹0.');
+      return;
+    }
+
+    setError(null);
+    inFlightRef.current = true;
+    setSubmitting(true);
+    try {
+      await onConfirm(signedDelta);
+    } catch (err) {
+      setError(extractErrorMessage(err, 'Failed to adjust product prices.'));
+      inFlightRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="bulk-adjust-price-title"
+    >
+      <div className="my-8 w-full max-w-lg rounded-lg border border-neutral-200 bg-white p-6 max-h-[90vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3 border-b border-neutral-100 pb-3">
+          <div>
+            <h3
+              id="bulk-adjust-price-title"
+              className="font-display text-base font-bold text-neutral-900"
+            >
+              Adjust Price
+            </h3>
+            <p className="mt-0.5 text-xs text-neutral-500">
+              {selectedProducts.length}{' '}
+              {selectedProducts.length === 1 ? 'product' : 'products'} selected.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={onClose}
+            aria-label="Cancel price adjustment"
+            className="rounded-md p-1 text-neutral-400 hover:text-neutral-700 disabled:opacity-50"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          <div className="space-y-3">
+            <div>
+              <span className="block text-xs font-medium text-neutral-700 mb-1.5">
+                Adjustment Type
+              </span>
+              <div className="grid grid-cols-2 gap-1.5 rounded-md border border-neutral-200 bg-neutral-100 p-1">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => {
+                    setError(null);
+                    setMode('increase');
+                  }}
+                  className={`rounded px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    mode === 'increase'
+                      ? 'bg-[#0F5132] text-white shadow-xs'
+                      : 'text-neutral-600 hover:text-neutral-900'
+                  }`}
+                >
+                  Increase (+)
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => {
+                    setError(null);
+                    setMode('decrease');
+                  }}
+                  className={`rounded px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    mode === 'decrease'
+                      ? 'bg-neutral-900 text-white shadow-xs'
+                      : 'text-neutral-600 hover:text-neutral-900'
+                  }`}
+                >
+                  Decrease (−)
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="bulk-price-adjust-input"
+                className="block text-xs font-medium text-neutral-700"
+              >
+                {mode === 'increase' ? 'Amount to Add (₹)' : 'Amount to Subtract (₹)'}
+              </label>
+              <div className="relative mt-1.5">
+                <span
+                  className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-sm font-semibold ${
+                    mode === 'increase' ? 'text-[#0F5132]' : 'text-neutral-700'
+                  }`}
+                  aria-hidden="true"
+                >
+                  {mode === 'increase' ? '+ ₹' : '− ₹'}
+                </span>
+                <input
+                  id="bulk-price-adjust-input"
+                  type="number"
+                  autoFocus
+                  min="0.01"
+                  max="10000"
+                  step="0.01"
+                  required
+                  disabled={submitting}
+                  value={amountInput}
+                  onChange={(e) => {
+                    setError(null);
+                    setAmountInput(e.target.value);
+                  }}
+                  placeholder="5"
+                  className="h-10 w-full rounded-md border border-neutral-300 pl-10 pr-3 font-mono text-sm font-semibold text-neutral-900 placeholder:font-normal placeholder:text-neutral-400 focus:border-[#0F5132] focus:outline-none disabled:bg-neutral-50"
+                />
+              </div>
+              <p className="mt-1 text-[11px] text-neutral-500">
+                Updates customer selling price only. Canteen prices and combo offers stay unchanged.
+              </p>
+            </div>
+          </div>
+
+          {hasNegativeResult && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-2.5 text-xs text-red-800"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                One or more selected products would drop below ₹0. Reduce the decrease amount.
+              </span>
+            </div>
+          )}
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between text-xs">
+              <span className="font-medium text-neutral-700">Price Change Summary</span>
+              <span className="text-[11px] text-neutral-500 tabular-nums">
+                {selectedProducts.length} {selectedProducts.length === 1 ? 'item' : 'items'}
+              </span>
+            </div>
+            <div className="max-h-60 overflow-y-auto rounded-md border border-neutral-200">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 border-b border-neutral-200 bg-neutral-50 text-neutral-500">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">Product</th>
+                    <th className="px-3 py-2 text-right font-medium">Current Price</th>
+                    <th className="px-3 py-2 text-right font-medium">New Price</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-100 bg-white">
+                  {selectedProducts.map((product) => {
+                    const currentPrice = Math.round(Number(product.selling_price) * 100) / 100;
+                    const newPrice = isValidAmount
+                      ? Math.round((currentPrice + signedDelta) * 100) / 100
+                      : null;
+                    const invalidRow = newPrice !== null && newPrice < 0;
+                    return (
+                      <tr key={product.id} className={invalidRow ? 'bg-red-50/50' : undefined}>
+                        <td className="px-3 py-2 font-medium text-neutral-900">
+                          <span className="block truncate max-w-[180px] sm:max-w-[230px]">
+                            {product.name}
+                          </span>
+                          <span className="text-[11px] font-normal text-neutral-400">
+                            {product.pack_size}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums text-neutral-500">
+                          {formatINR(currentPrice)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums">
+                          {newPrice === null ? (
+                            <span className="text-neutral-300">—</span>
+                          ) : invalidRow ? (
+                            <span className="text-red-600">Below ₹0</span>
+                          ) : (
+                            <span className="text-[#0F5132]">{formatINR(newPrice)}</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-3 border-t border-neutral-100 pt-4">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onClose}
+              className="h-10 rounded-md border border-neutral-300 bg-white px-4 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting || !isValidAmount || hasNegativeResult}
+              className="inline-flex h-10 items-center gap-2 rounded-md bg-[#0F5132] px-5 text-xs font-semibold text-white hover:bg-[#0B3D26] disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>
+                {isValidAmount
+                  ? `Confirm ${mode === 'increase' ? '+' : '−'}${formatINR(roundedAmount)}`
+                  : 'Confirm Change'}
+              </span>
             </button>
           </div>
         </form>

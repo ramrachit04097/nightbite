@@ -2,11 +2,13 @@ import { getSupabase } from '../lib/supabase';
 import {
   getStoreConfig,
   isStoreId,
+  type BulkPriceAdjustmentResult,
   type CartItem,
   type ComboConditionType,
   type CustomerSummary,
   type Order,
   type PlaceOrderResult,
+  type PriceAdjustmentLog,
   type Product,
   type QueuePositionInfo,
   type ServerStatus,
@@ -153,6 +155,14 @@ function getDefaultPickupLocation(storeId: StoreId): string {
   return getStoreConfig(storeId).defaultPickupLocation;
 }
 
+function parseAlertMessagesArray(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 function parseStoreStatusPayload(
   storeId: StoreId,
   raw: Record<string, unknown> | null | undefined,
@@ -167,6 +177,8 @@ function parseStoreStatusPayload(
     typeof raw?.close_at === 'string' && raw.close_at.trim() ? raw.close_at.trim() : null;
   const validCloseAt =
     rawCloseAt && !Number.isNaN(new Date(rawCloseAt).getTime()) ? rawCloseAt : null;
+  const alertMessages = parseAlertMessagesArray(raw?.alert_messages);
+  const legacyAlert = typeof raw?.alert_message === 'string' ? raw.alert_message : '';
 
   return {
     store_id: storeId,
@@ -175,6 +187,8 @@ function parseStoreStatusPayload(
     pickup_location: loc || getDefaultPickupLocation(storeId),
     reopen_at: validReopenAt,
     close_at: validCloseAt,
+    alert_message: alertMessages ? (alertMessages[0] ?? '') : legacyAlert,
+    alert_messages: alertMessages,
     updated_at: updatedAt,
   };
 }
@@ -218,6 +232,7 @@ export async function fetchStoreStatus(storeId: StoreId = 'ganga_b'): Promise<St
       pickup_location: getDefaultPickupLocation(storeId),
       reopen_at: null,
       close_at: null,
+      alert_message: '',
     };
   }
 
@@ -235,6 +250,7 @@ export async function fetchStoreStatus(storeId: StoreId = 'ganga_b'): Promise<St
         pickup_location: getDefaultPickupLocation(storeId),
         reopen_at: null,
         close_at: null,
+        alert_message: '',
       };
     }
     throw new Error(error.message);
@@ -257,7 +273,12 @@ export async function setStoreStatusAdmin(
     pickup_location: getDefaultPickupLocation(storeId),
     reopen_at: null,
     close_at: null,
+    alert_message: '',
+    alert_messages: undefined,
   }));
+
+  const preservedAlert = (current.alert_message ?? '').trim();
+  const preservedAlertMessages = current.alert_messages;
 
   const { data, error } = await client.rpc('admin_set_store_status', {
     p_is_open: isOpen,
@@ -269,13 +290,17 @@ export async function setStoreStatusAdmin(
 
   if (error) {
     const nowIso = new Date().toISOString();
-    const payload = {
+    const payload: Record<string, unknown> = {
       is_open: isOpen,
       closed_message: isOpen ? '' : closedMessage.trim(),
       pickup_location: current.pickup_location || getDefaultPickupLocation(storeId),
       reopen_at: isOpen ? null : reopenAt,
       close_at: isOpen ? closeAt : null,
+      alert_message: preservedAlert,
     };
+    if (preservedAlertMessages !== undefined) {
+      payload.alert_messages = preservedAlertMessages;
+    }
     const { data: upsertData, error: upsertError } = await client
       .from('app_settings')
       .upsert(
@@ -297,7 +322,54 @@ export async function setStoreStatusAdmin(
     );
   }
 
-  return parseStoreStatusPayload(storeId, data as Record<string, unknown> | null);
+  const parsed = parseStoreStatusPayload(storeId, data as Record<string, unknown> | null);
+
+  // Preserve alert_messages / alert_message if server RPC predates migration 018
+  const needsAlertMerge =
+    (preservedAlertMessages !== undefined && parsed.alert_messages === undefined) ||
+    (Boolean(preservedAlert) && !parsed.alert_message);
+
+  if (needsAlertMerge) {
+    const nowIso = new Date().toISOString();
+    const mergedPayload: Record<string, unknown> = {
+      is_open: parsed.is_open,
+      closed_message: parsed.closed_message,
+      pickup_location: parsed.pickup_location,
+      reopen_at: parsed.reopen_at,
+      close_at: parsed.close_at ?? null,
+      alert_message: preservedAlert,
+    };
+    if (preservedAlertMessages !== undefined) {
+      mergedPayload.alert_messages = preservedAlertMessages;
+    }
+    const { data: mergedData } = await client
+      .from('app_settings')
+      .upsert(
+        {
+          store_id: storeId,
+          key: 'store_status',
+          value: mergedPayload,
+          updated_at: nowIso,
+        },
+        { onConflict: 'store_id,key' },
+      )
+      .select('value, updated_at')
+      .single();
+    if (mergedData) {
+      return parseStoreStatusPayload(
+        storeId,
+        mergedData.value as Record<string, unknown> | null,
+        mergedData.updated_at as string | undefined,
+      );
+    }
+    return {
+      ...parsed,
+      alert_message: preservedAlert,
+      alert_messages: preservedAlertMessages,
+    };
+  }
+
+  return parsed;
 }
 
 export async function setPickupLocationAdmin(
@@ -316,14 +388,105 @@ export async function setPickupLocationAdmin(
     closed_message: '',
     pickup_location: getDefaultPickupLocation(storeId),
     reopen_at: null,
+    close_at: null,
+    alert_message: '',
+    alert_messages: undefined,
+  }));
+
+  const nowIso = new Date().toISOString();
+  const payload: Record<string, unknown> = {
+    is_open: current.is_open,
+    closed_message: current.closed_message,
+    pickup_location: trimmed,
+    reopen_at: current.is_open ? null : current.reopen_at,
+    close_at: current.is_open ? current.close_at ?? null : null,
+    alert_message: current.alert_message ?? '',
+  };
+  if (current.alert_messages !== undefined) {
+    payload.alert_messages = current.alert_messages;
+  }
+
+  const { data, error } = await client
+    .from('app_settings')
+    .upsert(
+      {
+        store_id: storeId,
+        key: 'store_status',
+        value: payload,
+        updated_at: nowIso,
+      },
+      { onConflict: 'store_id,key' },
+    )
+    .select('value, updated_at')
+    .single();
+
+  if (error) {
+    if (storeId === 'ganga_b' && isMissingMultiStoreColumnOrRpc(error.message)) {
+      const legacy = await client
+        .from('app_settings')
+        .upsert(
+          {
+            key: 'store_status',
+            value: payload,
+            updated_at: nowIso,
+          },
+          { onConflict: 'key' },
+        )
+        .select('value, updated_at')
+        .single();
+      if (legacy.error) throw new Error(legacy.error.message);
+      return parseStoreStatusPayload(
+        storeId,
+        legacy.data?.value as Record<string, unknown> | null,
+        legacy.data?.updated_at as string | undefined,
+      );
+    }
+    throw new Error(error.message);
+  }
+
+  return parseStoreStatusPayload(
+    storeId,
+    data?.value as Record<string, unknown> | null,
+    data?.updated_at as string | undefined,
+  );
+}
+
+export async function setAlertMessagesAdmin(
+  storeId: StoreId,
+  alertMessages: string[],
+): Promise<StoreStatus> {
+  const cleaned = alertMessages.map((m) => m.trim()).filter(Boolean);
+  const firstMessage = cleaned[0] ?? '';
+  const client = requireSupabase();
+
+  const { data: rpcData, error: rpcError } = await client.rpc('admin_set_alert_messages', {
+    p_alert_messages: cleaned,
+  });
+
+  if (!rpcError && rpcData) {
+    return parseStoreStatusPayload(storeId, rpcData as Record<string, unknown> | null);
+  }
+
+  const current = await fetchStoreStatus(storeId).catch(() => ({
+    store_id: storeId,
+    is_open: true,
+    closed_message: '',
+    pickup_location: getDefaultPickupLocation(storeId),
+    reopen_at: null,
+    close_at: null,
+    alert_message: '',
+    alert_messages: undefined,
   }));
 
   const nowIso = new Date().toISOString();
   const payload = {
     is_open: current.is_open,
     closed_message: current.closed_message,
-    pickup_location: trimmed,
+    pickup_location: current.pickup_location || getDefaultPickupLocation(storeId),
     reopen_at: current.is_open ? null : current.reopen_at,
+    close_at: current.is_open ? current.close_at ?? null : null,
+    alert_message: firstMessage,
+    alert_messages: cleaned,
   };
 
   const { data, error } = await client
@@ -625,6 +788,184 @@ export async function updateProductStockAdmin(
 
   if (error) throw new Error(error.message);
   return data as Product;
+}
+
+const processedBulkPriceBatches = new Map<string, BulkPriceAdjustmentResult>();
+
+function getPriceAdjustmentStorageKey(storeId: StoreId): string {
+  return `nightbite_price_adjustment_logs_${storeId}`;
+}
+
+function isMissingBulkPriceRpcOrTable(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('admin_bulk_adjust_product_prices') ||
+    lower.includes('price_adjustment_logs') ||
+    lower.includes('pgrst202') ||
+    lower.includes('pgrst205') ||
+    lower.includes('does not exist') ||
+    lower.includes('could not find the function')
+  );
+}
+
+export async function bulkAdjustProductPricesAdmin(
+  storeId: StoreId,
+  productIds: string[],
+  amount: number,
+  idempotencyKey?: string,
+): Promise<BulkPriceAdjustmentResult> {
+  const client = requireSupabase();
+
+  const uniqueIds = Array.from(new Set(productIds.map((id) => id.trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) {
+    throw new Error('Select at least one product to adjust prices.');
+  }
+
+  const cleanAmount = Math.round(Number(amount) * 100) / 100;
+  if (!Number.isFinite(cleanAmount) || cleanAmount === 0 || Math.abs(cleanAmount) > 10000) {
+    throw new Error('Enter a valid non-zero adjustment amount within ±₹10,000.');
+  }
+
+  const batchId = idempotencyKey?.trim() || crypto.randomUUID();
+  const cachedBatch = processedBulkPriceBatches.get(batchId);
+  if (cachedBatch) {
+    return cachedBatch;
+  }
+
+  const { data, error } = await client.rpc('admin_bulk_adjust_product_prices', {
+    p_product_ids: uniqueIds,
+    p_amount: cleanAmount,
+    p_idempotency_key: batchId,
+  });
+
+  if (!error && data) {
+    const result = data as BulkPriceAdjustmentResult;
+    processedBulkPriceBatches.set(batchId, result);
+    return result;
+  }
+
+  if (error && !isMissingBulkPriceRpcOrTable(error.message)) {
+    throw new Error(error.message);
+  }
+
+  // Fallback path if 019_bulk_price_adjustment.sql has not been executed yet:
+  // Server-side admin RLS still enforces store_id = public.admin_store_id().
+  const adminStore = await getAdminStore();
+  if (!adminStore || adminStore !== storeId) {
+    throw new Error('UNAUTHORIZED: Admin privileges required.');
+  }
+
+  const { data: currentRows, error: fetchError } = await client
+    .from('products')
+    .select('id, name, selling_price')
+    .eq('store_id', storeId)
+    .in('id', uniqueIds);
+
+  if (fetchError) throw new Error(fetchError.message);
+
+  const rows = (currentRows ?? []) as { id: string; name: string; selling_price: number }[];
+  if (rows.length !== uniqueIds.length) {
+    throw new Error('One or more selected products could not be verified in your store.');
+  }
+
+  const sortedRows = [...rows].sort((a, b) => a.name.localeCompare(b.name));
+  for (const row of sortedRows) {
+    const previousPrice = Math.round(Number(row.selling_price) * 100) / 100;
+    const newPrice = Math.round((previousPrice + cleanAmount) * 100) / 100;
+    if (newPrice < 0) {
+      throw new Error(
+        `Cannot decrease "${row.name}" by ₹${Math.abs(cleanAmount)}: price cannot go below ₹0.`,
+      );
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const items: BulkPriceAdjustmentResult['items'] = [];
+
+  for (const row of sortedRows) {
+    const previousPrice = Math.round(Number(row.selling_price) * 100) / 100;
+    const newPrice = Math.round((previousPrice + cleanAmount) * 100) / 100;
+
+    const { data: updatedRow, error: updateError } = await client
+      .from('products')
+      .update({ selling_price: newPrice })
+      .eq('id', row.id)
+      .eq('store_id', storeId)
+      .eq('selling_price', row.selling_price)
+      .select('id')
+      .maybeSingle();
+
+    if (updateError) throw new Error(updateError.message);
+    if (!updatedRow) {
+      throw new Error(`Price for "${row.name}" changed concurrently. Please refresh and try again.`);
+    }
+
+    items.push({
+      product_id: row.id,
+      product_name: row.name,
+      previous_price: previousPrice,
+      new_price: newPrice,
+      adjustment_amount: cleanAmount,
+    });
+  }
+
+  const result: BulkPriceAdjustmentResult = {
+    updated_count: items.length,
+    adjustment_batch_id: batchId,
+    adjustment_amount: cleanAmount,
+    created_at: nowIso,
+    items,
+  };
+
+  processedBulkPriceBatches.set(batchId, result);
+
+  try {
+    const storageKey = getPriceAdjustmentStorageKey(storeId);
+    const existingRaw = window.localStorage.getItem(storageKey);
+    const existing: PriceAdjustmentLog[] = existingRaw ? JSON.parse(existingRaw) : [];
+    const newLogs: PriceAdjustmentLog[] = items.map((item) => ({
+      id: crypto.randomUUID(),
+      store_id: storeId,
+      adjustment_batch_id: batchId,
+      product_id: item.product_id,
+      product_name_snapshot: item.product_name,
+      previous_price: item.previous_price,
+      new_price: item.new_price,
+      adjustment_amount: item.adjustment_amount,
+      created_at: nowIso,
+    }));
+    window.localStorage.setItem(storageKey, JSON.stringify([...newLogs, ...existing].slice(0, 50)));
+  } catch {
+    // Ignore localStorage quota/privacy issues
+  }
+
+  return result;
+}
+
+export async function fetchPriceAdjustmentLogsAdmin(
+  storeId: StoreId,
+): Promise<PriceAdjustmentLog[]> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('price_adjustment_logs')
+    .select('*')
+    .eq('store_id', storeId)
+    .order('created_at', { ascending: false })
+    .limit(30);
+
+  if (error) {
+    if (isMissingBulkPriceRpcOrTable(error.message)) {
+      try {
+        const raw = window.localStorage.getItem(getPriceAdjustmentStorageKey(storeId));
+        return raw ? (JSON.parse(raw) as PriceAdjustmentLog[]) : [];
+      } catch {
+        return [];
+      }
+    }
+    throw new Error(error.message);
+  }
+
+  return (data ?? []) as PriceAdjustmentLog[];
 }
 
 export async function uploadProductImage(file: File): Promise<string> {

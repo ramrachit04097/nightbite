@@ -117,6 +117,82 @@ export interface ServerStatus {
   today_order_id: string | null;
 }
 
+export const DEFAULT_ANIMATED_MESSAGES: string[] = [
+  'Items may be restocked if an order is cancelled. Keep checking!',
+  'Prices & stock availability are subject to change.',
+];
+
+export interface AnimatedMessageTheme {
+  id: string;
+  containerClass: string;
+  textClass: string;
+  iconWrapClass: string;
+  barActiveClass: string;
+  barInactiveClass: string;
+}
+
+export const ANIMATED_MESSAGE_THEMES: AnimatedMessageTheme[] = [
+  {
+    id: 'emerald-mint',
+    containerClass:
+      'border-emerald-300 bg-gradient-to-r from-emerald-100/80 via-teal-50/80 to-white text-emerald-950 shadow-xs',
+    textClass: 'font-display font-semibold tracking-[-0.01em]',
+    iconWrapClass: 'bg-emerald-600/15 text-[#0F5132]',
+    barActiveClass: 'bg-[#0F5132]',
+    barInactiveClass: 'bg-emerald-300/80',
+  },
+  {
+    id: 'amber-gold',
+    containerClass:
+      'border-amber-300 bg-gradient-to-r from-amber-100/90 via-yellow-50/80 to-orange-50/50 text-amber-950 shadow-xs',
+    textClass: 'font-display font-semibold tracking-[-0.01em]',
+    iconWrapClass: 'bg-amber-500/20 text-amber-800',
+    barActiveClass: 'bg-amber-600',
+    barInactiveClass: 'bg-amber-300/80',
+  },
+  {
+    id: 'sky-cyan',
+    containerClass:
+      'border-sky-300 bg-gradient-to-r from-sky-100/80 via-cyan-50/75 to-white text-sky-950 shadow-xs',
+    textClass: 'font-semibold',
+    iconWrapClass: 'bg-sky-600/15 text-sky-700',
+    barActiveClass: 'bg-sky-600',
+    barInactiveClass: 'bg-sky-200',
+  },
+  {
+    id: 'royal-violet',
+    containerClass:
+      'border-violet-300 bg-gradient-to-r from-violet-100/80 via-purple-50/70 to-fuchsia-50/40 text-violet-950 shadow-xs',
+    textClass: 'font-display font-semibold tracking-[-0.01em]',
+    iconWrapClass: 'bg-violet-600/15 text-violet-700',
+    barActiveClass: 'bg-violet-600',
+    barInactiveClass: 'bg-violet-200',
+  },
+  {
+    id: 'sunset-orange',
+    containerClass:
+      'border-orange-300 bg-gradient-to-r from-orange-100/85 via-amber-50/70 to-rose-50/40 text-orange-950 shadow-xs',
+    textClass: 'font-semibold',
+    iconWrapClass: 'bg-orange-600/15 text-orange-700',
+    barActiveClass: 'bg-orange-600',
+    barInactiveClass: 'bg-orange-200',
+  },
+  {
+    id: 'berry-rose',
+    containerClass:
+      'border-rose-300 bg-gradient-to-r from-rose-100/80 via-pink-50/70 to-white text-rose-950 shadow-xs',
+    textClass: 'font-semibold',
+    iconWrapClass: 'bg-rose-600/15 text-rose-700',
+    barActiveClass: 'bg-rose-600',
+    barInactiveClass: 'bg-rose-200',
+  },
+];
+
+export function getAnimatedMessageTheme(index: number): AnimatedMessageTheme {
+  const safeIndex = Math.abs(index) % ANIMATED_MESSAGE_THEMES.length;
+  return ANIMATED_MESSAGE_THEMES[safeIndex];
+}
+
 export interface StoreStatus {
   store_id?: StoreId;
   is_open: boolean;
@@ -124,6 +200,8 @@ export interface StoreStatus {
   pickup_location: string;
   reopen_at: string | null;
   close_at?: string | null;
+  alert_message?: string;
+  alert_messages?: string[];
   updated_at?: string;
 }
 
@@ -146,3 +224,30 @@ export interface QueuePositionInfo {
   position: number;
   total: number;
 }
+
+export interface PriceAdjustmentLog {
+  id: string;
+  store_id: StoreId;
+  adjustment_batch_id: string;
+  product_id: string;
+  product_name_snapshot: string;
+  previous_price: number;
+  new_price: number;
+  adjustment_amount: number;
+  created_at: string;
+}
+
+export interface BulkPriceAdjustmentResult {
+  updated_count: number;
+  adjustment_batch_id: string;
+  adjustment_amount: number;
+  created_at: string;
+  items: {
+    product_id: string;
+    product_name: string;
+    previous_price: number;
+    new_price: number;
+    adjustment_amount: number;
+  }[];
+}
+

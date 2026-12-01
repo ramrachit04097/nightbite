@@ -934,6 +934,8 @@ export default function App() {
           loading={loadingProducts}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
+          alertMessage={storeStatus.alert_message}
+          alertMessages={storeStatus.alert_messages}
           cartQuantities={cartQuantities}
           comboOptInIds={comboOptInIds}
           totalCartItems={totalCartItems}
