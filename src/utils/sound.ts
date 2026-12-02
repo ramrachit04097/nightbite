@@ -39,6 +39,26 @@ export function setSoundMuted(muted: boolean): void {
   }
 }
 
+export function getCustomSound(soundKey: string): string | null {
+  try {
+    return window.localStorage.getItem(`nightbite_custom_sound_${soundKey}`);
+  } catch {
+    return null;
+  }
+}
+
+export function setCustomSound(soundKey: string, dataUrl: string | null): void {
+  try {
+    if (dataUrl) {
+      window.localStorage.setItem(`nightbite_custom_sound_${soundKey}`, dataUrl);
+    } else {
+      window.localStorage.removeItem(`nightbite_custom_sound_${soundKey}`);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function unlockNotificationAudio(): void {
   const ctx = getOrCreateAudioContext();
   if (!ctx) return;
@@ -118,12 +138,39 @@ function playToneSequence(steps: ToneStep[]): void {
   trigger();
 }
 
+function playNotification(soundKey: string, fallbackTones: ToneStep[]): void {
+  if (isSoundMuted()) return;
+  const custom = getCustomSound(soundKey);
+  if (custom) {
+    try {
+      const audio = new Audio(custom);
+      audio.volume = 0.9;
+      void audio.play().catch(() => {
+        playToneSequence(fallbackTones);
+      });
+      return;
+    } catch {
+      playToneSequence(fallbackTones);
+      return;
+    }
+  }
+  playToneSequence(fallbackTones);
+}
+
 /** Crisp double-chime ping when a new customer order arrives on Admin Dashboard */
 export function playNewOrderAdminPing(): void {
-  playToneSequence([
+  playNotification('admin_order_accepted', [
     { freq: 880, startOffset: 0, duration: 0.16, gain: 0.22, type: 'triangle' },
     { freq: 1174.66, startOffset: 0.12, duration: 0.28, gain: 0.24, type: 'sine' },
     { freq: 1760, startOffset: 0.12, duration: 0.22, gain: 0.08, type: 'sine' },
+  ]);
+}
+
+/** Admin collection completed chime */
+export function playAdminCollectionCompletedPing(): void {
+  playNotification('admin_order_completed', [
+    { freq: 523.25, startOffset: 0, duration: 0.12, gain: 0.2, type: 'sine' },
+    { freq: 783.99, startOffset: 0.1, duration: 0.25, gain: 0.22, type: 'sine' },
   ]);
 }
 
@@ -137,7 +184,7 @@ export function playOrderPlacedPing(): void {
 
 /** Bright ascending 3-note chime when customer's order is confirmed/accepted */
 export function playOrderConfirmedPing(): void {
-  playToneSequence([
+  playNotification('user_order_accept', [
     { freq: 587.33, startOffset: 0, duration: 0.11, gain: 0.18, type: 'sine' },
     { freq: 880, startOffset: 0.09, duration: 0.12, gain: 0.2, type: 'sine' },
     { freq: 1174.66, startOffset: 0.19, duration: 0.3, gain: 0.22, type: 'sine' },
@@ -146,9 +193,17 @@ export function playOrderConfirmedPing(): void {
 
 /** Clear descending 2-tone ping when customer's order is rejected */
 export function playOrderRejectedPing(): void {
-  playToneSequence([
+  playNotification('user_order_reject', [
     { freq: 523.25, startOffset: 0, duration: 0.15, gain: 0.2, type: 'triangle' },
     { freq: 349.23, startOffset: 0.14, duration: 0.28, gain: 0.2, type: 'triangle' },
+  ]);
+}
+
+/** Customer order completed chime */
+export function playOrderCompletedPing(): void {
+  playNotification('user_order_completed', [
+    { freq: 659.25, startOffset: 0, duration: 0.14, gain: 0.2, type: 'sine' },
+    { freq: 1318.5, startOffset: 0.12, duration: 0.3, gain: 0.24, type: 'sine' },
   ]);
 }
 

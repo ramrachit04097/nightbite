@@ -83,8 +83,9 @@ import { AdminOrdersPanel, type AdminOrderTab } from './AdminOrdersPanel';
 import { AdminOverview } from './AdminOverview';
 import { AdminProductsPanel } from './AdminProductsPanel';
 import { AdminAppPreview } from './AdminAppPreview';
+import { AdminSoundPanel } from './AdminSoundPanel';
 
-type AdminSection = 'overview' | 'orders' | 'products' | 'inventory' | 'customers' | 'preview';
+type AdminSection = 'overview' | 'orders' | 'products' | 'inventory' | 'customers' | 'sound' | 'preview';
 
 interface AdminDashboardProps {
   adminStore: StoreId;
@@ -461,6 +462,7 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
     { id: 'products', label: 'Products', Icon: Package },
     { id: 'inventory', label: 'Inventory', Icon: Boxes },
     { id: 'customers', label: 'Customers', Icon: Users },
+    { id: 'sound', label: 'Sound Settings', Icon: Volume2 },
     { id: 'preview', label: 'App Preview', Icon: Eye },
   ];
 
@@ -876,6 +878,8 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                   }}
                 />
               )}
+
+              {section === 'sound' && <AdminSoundPanel />}
 
               {section === 'preview' && (
                 <AdminAppPreview
