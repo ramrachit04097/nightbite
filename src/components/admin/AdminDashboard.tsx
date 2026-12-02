@@ -93,7 +93,7 @@ interface AdminDashboardProps {
   onGoToStore: () => void;
 }
 
-type ReopenMode = 'none' | 'duration' | 'schedule';
+type ScheduleCloseMode = 'close_and_open' | 'no_timer';
 
 function toLocalDateTimeInputValue(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -121,16 +121,18 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
     closed_message: '',
     pickup_location: activeStore.defaultPickupLocation,
     reopen_at: null,
+    close_at: null,
   });
   const [storeClockMs, setStoreClockMs] = useState(() => Date.now());
   const [storeToggleBusy, setStoreToggleBusy] = useState(false);
   const [storeStatusError, setStoreStatusError] = useState<string | null>(null);
   const [closeModalOpen, setCloseModalOpen] = useState(false);
   const [closeMessageDraft, setCloseMessageDraft] = useState('');
-  const [reopenMode, setReopenMode] = useState<ReopenMode>('none');
-  const [timerHours, setTimerHours] = useState('0');
-  const [timerMinutes, setTimerMinutes] = useState('30');
-  const [scheduledDateTime, setScheduledDateTime] = useState(() =>
+  const [scheduleMode, setScheduleMode] = useState<ScheduleCloseMode>('close_and_open');
+  const [scheduledCloseDateTime, setScheduledCloseDateTime] = useState(() =>
+    toLocalDateTimeInputValue(new Date()),
+  );
+  const [scheduledOpenDateTime, setScheduledOpenDateTime] = useState(() =>
     toLocalDateTimeInputValue(new Date(Date.now() + 60 * 60 * 1000)),
   );
   const [pickupModalOpen, setPickupModalOpen] = useState(false);
@@ -144,6 +146,7 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
   const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted());
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
   const autoReopenTriggeredForRef = useRef<string | null>(null);
+  const autoCloseTriggeredForRef = useRef<string | null>(null);
 
   const loadOrdersAndProducts = useCallback(async () => {
     try {
@@ -287,9 +290,12 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
     };
   }, [adminStore, loadOrdersAndProducts, loadCustomers]);
 
-  // Live 1-second timer tick + auto-reopen persistence when scheduled time arrives
+  // Live 1-second timer tick + auto-close / auto-reopen persistence when scheduled time arrives
   useEffect(() => {
-    if (storeStatus.is_open || !storeStatus.reopen_at) return;
+    const hasPendingClose = Boolean(storeStatus.is_open && storeStatus.close_at);
+    const hasPendingReopen = Boolean(!storeStatus.is_open && storeStatus.reopen_at);
+    if (!hasPendingClose && !hasPendingReopen && !closeModalOpen) return;
+
     setStoreClockMs(Date.now());
 
     const timer = window.setInterval(() => {
@@ -297,12 +303,33 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
       setStoreClockMs(now);
 
       if (
+        storeStatus.is_open &&
+        storeStatus.close_at &&
+        new Date(storeStatus.close_at).getTime() <= now &&
+        autoCloseTriggeredForRef.current !== storeStatus.close_at
+      ) {
+        autoCloseTriggeredForRef.current = storeStatus.close_at;
+        void setStoreStatusAdmin(
+          adminStore,
+          false,
+          storeStatus.closed_message || '',
+          storeStatus.reopen_at ?? null,
+          null,
+        )
+          .then((updated) => setStoreStatus(updated))
+          .catch(() => {
+            autoCloseTriggeredForRef.current = null;
+          });
+      }
+
+      if (
+        !storeStatus.is_open &&
         storeStatus.reopen_at &&
         new Date(storeStatus.reopen_at).getTime() <= now &&
         autoReopenTriggeredForRef.current !== storeStatus.reopen_at
       ) {
         autoReopenTriggeredForRef.current = storeStatus.reopen_at;
-        void setStoreStatusAdmin(adminStore, true, '', null)
+        void setStoreStatusAdmin(adminStore, true, '', null, null)
           .then((updated) => setStoreStatus(updated))
           .catch(() => {
             autoReopenTriggeredForRef.current = null;
@@ -311,13 +338,22 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [adminStore, storeStatus.is_open, storeStatus.reopen_at]);
+  }, [
+    adminStore,
+    closeModalOpen,
+    storeStatus.is_open,
+    storeStatus.close_at,
+    storeStatus.reopen_at,
+    storeStatus.closed_message,
+  ]);
 
   const handleOpenStore = async () => {
     setStoreStatusError(null);
     setStoreToggleBusy(true);
     try {
-      const updated = await setStoreStatusAdmin(adminStore, true, '', null);
+      const updated = await setStoreStatusAdmin(adminStore, true, '', null, null);
+      autoCloseTriggeredForRef.current = null;
+      autoReopenTriggeredForRef.current = null;
       setStoreStatus(updated);
     } catch (err) {
       setStoreStatusError(extractErrorMessage(err, 'Failed to open store.'));
@@ -326,62 +362,94 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
     }
   };
 
-  const openCloseStoreModal = (preferredMode?: ReopenMode) => {
+  const openScheduleCloseModal = (preferredMode?: ScheduleCloseMode) => {
     setStoreStatusError(null);
     setCloseMessageDraft(storeStatus.closed_message || '');
+
+    const nowMs = Date.now();
+    const existingCloseMs = storeStatus.close_at
+      ? new Date(storeStatus.close_at).getTime()
+      : NaN;
+    const hasFutureClose = !Number.isNaN(existingCloseMs) && existingCloseMs > nowMs;
 
     const existingReopenMs = storeStatus.reopen_at
       ? new Date(storeStatus.reopen_at).getTime()
       : NaN;
-    const hasFutureReopen = !Number.isNaN(existingReopenMs) && existingReopenMs > Date.now();
+    const hasFutureReopen = !Number.isNaN(existingReopenMs) && existingReopenMs > nowMs;
 
     if (preferredMode) {
-      setReopenMode(preferredMode);
-    } else if (hasFutureReopen) {
-      setReopenMode('schedule');
+      setScheduleMode(preferredMode);
+    } else if (hasFutureClose || hasFutureReopen) {
+      setScheduleMode('close_and_open');
+    } else if (!isStoreCurrentlyOpen(storeStatus, storeClockMs)) {
+      setScheduleMode('no_timer');
     } else {
-      setReopenMode('none');
+      setScheduleMode('close_and_open');
     }
 
-    if (hasFutureReopen) {
-      const remainingMins = Math.max(1, Math.ceil((existingReopenMs - Date.now()) / 60000));
-      setTimerHours(String(Math.floor(remainingMins / 60)));
-      setTimerMinutes(String(remainingMins % 60));
-      setScheduledDateTime(toLocalDateTimeInputValue(new Date(existingReopenMs)));
-    } else {
-      setTimerHours('0');
-      setTimerMinutes('30');
-      setScheduledDateTime(toLocalDateTimeInputValue(new Date(Date.now() + 60 * 60 * 1000)));
-    }
+    setScheduledCloseDateTime(
+      hasFutureClose
+        ? toLocalDateTimeInputValue(new Date(existingCloseMs))
+        : toLocalDateTimeInputValue(new Date(nowMs)),
+    );
+
+    setScheduledOpenDateTime(
+      hasFutureReopen
+        ? toLocalDateTimeInputValue(new Date(existingReopenMs))
+        : toLocalDateTimeInputValue(new Date(nowMs + 60 * 60 * 1000)),
+    );
 
     setCloseModalOpen(true);
   };
 
-  const computeDraftReopenIso = (): { iso: string | null; error?: string } => {
-    if (reopenMode === 'none') {
-      return { iso: null };
+  const computeDraftSchedule = (): {
+    closeIso: string | null;
+    openIso: string | null;
+    closesNow: boolean;
+    error?: string;
+  } => {
+    if (scheduleMode === 'no_timer') {
+      return { closeIso: null, openIso: null, closesNow: true };
     }
-    if (reopenMode === 'duration') {
-      const hrs = Math.max(0, Number.parseInt(timerHours || '0', 10) || 0);
-      const mins = Math.max(0, Number.parseInt(timerMinutes || '0', 10) || 0);
-      const totalMins = hrs * 60 + mins;
-      if (totalMins <= 0) {
-        return { iso: null, error: 'Enter at least 1 minute for the opening timer.' };
-      }
-      return { iso: new Date(Date.now() + totalMins * 60_000).toISOString() };
+    if (!scheduledCloseDateTime) {
+      return { closeIso: null, openIso: null, closesNow: false, error: 'Select a close date and time.' };
     }
-    if (!scheduledDateTime) {
-      return { iso: null, error: 'Select a date and time for store opening.' };
+    if (!scheduledOpenDateTime) {
+      return { closeIso: null, openIso: null, closesNow: false, error: 'Select an open date and time.' };
     }
-    const parsed = new Date(scheduledDateTime);
-    if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now()) {
-      return { iso: null, error: 'Scheduled opening date and time must be in the future.' };
+
+    const closeParsed = new Date(scheduledCloseDateTime);
+    const openParsed = new Date(scheduledOpenDateTime);
+    if (Number.isNaN(closeParsed.getTime())) {
+      return { closeIso: null, openIso: null, closesNow: false, error: 'Enter a valid close date and time.' };
     }
-    return { iso: parsed.toISOString() };
+    if (Number.isNaN(openParsed.getTime())) {
+      return { closeIso: null, openIso: null, closesNow: false, error: 'Enter a valid open date and time.' };
+    }
+
+    const nowMs = Date.now();
+    if (openParsed.getTime() <= nowMs) {
+      return { closeIso: null, openIso: null, closesNow: false, error: 'Open date & time must be in the future.' };
+    }
+    if (openParsed.getTime() <= closeParsed.getTime()) {
+      return {
+        closeIso: null,
+        openIso: null,
+        closesNow: false,
+        error: 'Open date & time must be after Close date & time.',
+      };
+    }
+
+    const closesNow = closeParsed.getTime() <= nowMs;
+    return {
+      closeIso: closesNow ? null : closeParsed.toISOString(),
+      openIso: openParsed.toISOString(),
+      closesNow,
+    };
   };
 
   const handleConfirmCloseStore = async () => {
-    const { iso, error: validationError } = computeDraftReopenIso();
+    const { closeIso, openIso, closesNow, error: validationError } = computeDraftSchedule();
     if (validationError) {
       setStoreStatusError(validationError);
       return;
@@ -390,12 +458,19 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
     setStoreStatusError(null);
     setStoreToggleBusy(true);
     try {
-      const updated = await setStoreStatusAdmin(adminStore, false, closeMessageDraft, iso);
+      const updated = await setStoreStatusAdmin(
+        adminStore,
+        !closesNow,
+        closeMessageDraft,
+        openIso,
+        closeIso,
+      );
+      autoCloseTriggeredForRef.current = null;
       autoReopenTriggeredForRef.current = null;
       setStoreStatus(updated);
       setCloseModalOpen(false);
     } catch (err) {
-      setStoreStatusError(extractErrorMessage(err, 'Failed to close store.'));
+      setStoreStatusError(extractErrorMessage(err, 'Failed to save store schedule.'));
     } finally {
       setStoreToggleBusy(false);
     }
@@ -592,49 +667,51 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                 )}
               </button>
 
-              {/* Live Store Open / Store Close / Schedule Open Buttons */}
-              <div
-                className="inline-flex items-center rounded-md border border-neutral-200 bg-neutral-100 p-0.5"
-                role="group"
-                aria-label="Store availability control"
-              >
-                <button
-                  type="button"
-                  disabled={storeToggleBusy}
-                  onClick={() => void handleOpenStore()}
-                  className={`inline-flex h-8 items-center gap-1 rounded px-2.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
-                    isStoreCurrentlyOpen(storeStatus, storeClockMs)
-                      ? 'bg-[#0F5132] text-white shadow-xs'
-                      : 'text-neutral-600 hover:text-neutral-900'
-                  }`}
-                >
-                  <Store className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Store Open</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={storeToggleBusy}
-                  onClick={() => openCloseStoreModal('duration')}
-                  className={`inline-flex h-8 items-center gap-1 rounded px-2.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
-                    !isStoreCurrentlyOpen(storeStatus, storeClockMs)
-                      ? 'bg-red-600 text-white shadow-xs'
-                      : 'text-neutral-600 hover:text-red-700'
-                  }`}
-                >
-                  <Moon className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Store Close</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={storeToggleBusy}
-                  onClick={() => openCloseStoreModal('schedule')}
-                  className="inline-flex h-8 items-center gap-1 rounded px-2.5 text-xs font-semibold text-neutral-700 hover:bg-white hover:text-[#0F5132] transition-colors disabled:opacity-60"
-                  title="Schedule opening date and time"
-                >
-                  <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Schedule Open</span>
-                </button>
-              </div>
+              {/* Live Store Open / Schedule Close Controls */}
+              {(() => {
+                const openNow = isStoreCurrentlyOpen(storeStatus, storeClockMs);
+                const hasFutureClose =
+                  openNow &&
+                  Boolean(storeStatus.close_at) &&
+                  new Date(storeStatus.close_at as string).getTime() > storeClockMs;
+                return (
+                  <div
+                    className="inline-flex items-center rounded-md border border-neutral-200 bg-neutral-100 p-0.5"
+                    role="group"
+                    aria-label="Store availability control"
+                  >
+                    <button
+                      type="button"
+                      disabled={storeToggleBusy}
+                      onClick={() => void handleOpenStore()}
+                      className={`inline-flex h-8 items-center gap-1 rounded px-2.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
+                        openNow && !hasFutureClose
+                          ? 'bg-[#0F5132] text-white shadow-xs'
+                          : 'text-neutral-600 hover:text-neutral-900'
+                      }`}
+                    >
+                      <Store className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Store Open</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={storeToggleBusy}
+                      onClick={() => openScheduleCloseModal()}
+                      className={`inline-flex h-8 items-center gap-1 rounded px-2.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
+                        !openNow
+                          ? 'bg-red-600 text-white shadow-xs'
+                          : hasFutureClose
+                            ? 'bg-amber-600 text-white shadow-xs'
+                            : 'text-neutral-600 hover:text-red-700'
+                      }`}
+                      title="Schedule store close and open time"
+                    >
+                      <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Schedule Close</span>
+                    </button>
+                  </div>
+                );
+              })()}
 
               <button
                 type="button"
@@ -721,59 +798,122 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
             </div>
           )}
 
-          {!isStoreCurrentlyOpen(storeStatus, storeClockMs) && (() => {
-            const adminCountdown = storeStatus.reopen_at
-              ? formatReopenCountdown(storeStatus.reopen_at, storeClockMs)
-              : null;
-            const adminReopenTime = storeStatus.reopen_at
-              ? formatReopenTime(storeStatus.reopen_at, storeClockMs)
-              : null;
-            return (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900">
-                <div className="flex items-start gap-2.5">
-                  <Moon className="w-4 h-4 shrink-0 mt-0.5 text-red-700" aria-hidden="true" />
-                  <div>
-                    <p className="font-semibold text-red-900">
-                      Store is currently CLOSED for students
-                    </p>
-                    {adminReopenTime && adminCountdown && !adminCountdown.isDone && (
-                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 font-medium text-red-800">
-                        <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          Opens at <strong>{adminReopenTime.dateTimeLabel}</strong> (
-                          <span className="font-display font-bold tabular-nums">
-                            {adminCountdown.label}
-                          </span>{' '}
-                          left)
-                        </span>
+          {(() => {
+            const openNow = isStoreCurrentlyOpen(storeStatus, storeClockMs);
+            if (openNow && storeStatus.close_at) {
+              const closeCountdown = formatReopenCountdown(storeStatus.close_at, storeClockMs);
+              const closeTime = formatReopenTime(storeStatus.close_at, storeClockMs);
+              const reopenTime = storeStatus.reopen_at
+                ? formatReopenTime(storeStatus.reopen_at, storeClockMs)
+                : null;
+              if (closeTime && closeCountdown && !closeCountdown.isDone) {
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+                    <div className="flex items-start gap-2.5">
+                      <CalendarClock className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
+                      <div>
+                        <p className="font-semibold text-amber-950">
+                          Scheduled close active · Students see a live countdown banner
+                        </p>
+                        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 font-medium text-amber-900">
+                          <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>
+                            Closes at <strong>{closeTime.dateTimeLabel}</strong> (
+                            <span className="font-display font-bold tabular-nums">
+                              {closeCountdown.label}
+                            </span>{' '}
+                            left)
+                            {reopenTime ? (
+                              <>
+                                {' '}· Opens at <strong>{reopenTime.dateTimeLabel}</strong>
+                              </>
+                            ) : null}
+                          </span>
+                        </p>
+                        {storeStatus.closed_message && (
+                          <p className="mt-0.5 text-amber-900">
+                            Closed message: &ldquo;{storeStatus.closed_message}&rdquo;
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openScheduleCloseModal('close_and_open')}
+                        className="h-8 rounded-md border border-amber-300 bg-white px-3 text-xs font-medium text-amber-900 hover:bg-amber-100"
+                      >
+                        Edit Schedule
+                      </button>
+                      <button
+                        type="button"
+                        disabled={storeToggleBusy}
+                        onClick={() => void handleOpenStore()}
+                        className="h-8 rounded-md bg-[#0F5132] px-3 text-xs font-semibold text-white hover:bg-[#0B3D26] disabled:opacity-60"
+                      >
+                        Cancel Schedule
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+            }
+
+            if (!openNow) {
+              const adminCountdown = storeStatus.reopen_at
+                ? formatReopenCountdown(storeStatus.reopen_at, storeClockMs)
+                : null;
+              const adminReopenTime = storeStatus.reopen_at
+                ? formatReopenTime(storeStatus.reopen_at, storeClockMs)
+                : null;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900">
+                  <div className="flex items-start gap-2.5">
+                    <Moon className="w-4 h-4 shrink-0 mt-0.5 text-red-700" aria-hidden="true" />
+                    <div>
+                      <p className="font-semibold text-red-900">
+                        Store is currently CLOSED for students
                       </p>
-                    )}
-                    {storeStatus.closed_message && (
-                      <p className="mt-0.5 text-red-800">
-                        Message shown: &ldquo;{storeStatus.closed_message}&rdquo;
-                      </p>
-                    )}
+                      {adminReopenTime && adminCountdown && !adminCountdown.isDone && (
+                        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 font-medium text-red-800">
+                          <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>
+                            Opens at <strong>{adminReopenTime.dateTimeLabel}</strong> (
+                            <span className="font-display font-bold tabular-nums">
+                              {adminCountdown.label}
+                            </span>{' '}
+                            left)
+                          </span>
+                        </p>
+                      )}
+                      {storeStatus.closed_message && (
+                        <p className="mt-0.5 text-red-800">
+                          Message shown: &ldquo;{storeStatus.closed_message}&rdquo;
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openScheduleCloseModal()}
+                      className="h-8 rounded-md border border-red-300 bg-white px-3 text-xs font-medium text-red-800 hover:bg-red-100"
+                    >
+                      Edit Timer &amp; Message
+                    </button>
+                    <button
+                      type="button"
+                      disabled={storeToggleBusy}
+                      onClick={() => void handleOpenStore()}
+                      className="h-8 rounded-md bg-[#0F5132] px-3 text-xs font-semibold text-white hover:bg-[#0B3D26] disabled:opacity-60"
+                    >
+                      Reopen Store
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openCloseStoreModal()}
-                    className="h-8 rounded-md border border-red-300 bg-white px-3 text-xs font-medium text-red-800 hover:bg-red-100"
-                  >
-                    Edit Timer &amp; Message
-                  </button>
-                  <button
-                    type="button"
-                    disabled={storeToggleBusy}
-                    onClick={() => void handleOpenStore()}
-                    className="h-8 rounded-md bg-[#0F5132] px-3 text-xs font-semibold text-white hover:bg-[#0B3D26] disabled:opacity-60"
-                  >
-                    Reopen Store
-                  </button>
-                </div>
-              </div>
-            );
+              );
+            }
+            return null;
           })()}
 
           {loading ? (
@@ -895,11 +1035,25 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
         </main>
       </div>
 
-      {/* Store Close / Opening Timer / Schedule Open Modal */}
+      {/* Schedule Close Modal ("Close & Open" + "No Timer") */}
       {closeModalOpen && (() => {
-        const preview = computeDraftReopenIso();
-        const previewTime = preview.iso ? formatReopenTime(preview.iso) : null;
-        const previewCountdown = preview.iso ? formatReopenCountdown(preview.iso) : null;
+        const preview = computeDraftSchedule();
+        const closeTimePreview =
+          scheduleMode === 'close_and_open' && preview.closeIso
+            ? formatReopenTime(preview.closeIso, storeClockMs)
+            : null;
+        const closeCountdownPreview =
+          scheduleMode === 'close_and_open' && preview.closeIso
+            ? formatReopenCountdown(preview.closeIso, storeClockMs)
+            : null;
+        const openTimePreview =
+          scheduleMode === 'close_and_open' && preview.openIso
+            ? formatReopenTime(preview.openIso, storeClockMs)
+            : null;
+        const openCountdownPreview =
+          scheduleMode === 'close_and_open' && preview.openIso
+            ? formatReopenCountdown(preview.openIso, storeClockMs)
+            : null;
 
         return (
           <div
@@ -912,12 +1066,10 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 id="store-close-title" className="font-display text-base font-bold text-neutral-900">
-                    {reopenMode === 'schedule'
-                      ? 'Schedule Store Opening'
-                      : 'Close Store & Set Opening Timer'}
+                    Schedule Close
                   </h2>
                   <p className="mt-1 text-xs leading-relaxed text-neutral-500">
-                    Students will see that the store is closed along with the countdown timer, opening time, and message below.
+                    Set a close &amp; open timer or close immediately. Students see a sticky live banner at the top of their screen.
                   </p>
                 </div>
                 <button
@@ -941,49 +1093,35 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                 </div>
               )}
 
-              {/* Reopen Mode Tabs */}
+              {/* Option Selector: Close & Open vs No Timer */}
               <div className="mt-4">
                 <span className="block text-xs font-medium text-neutral-700 mb-1.5">
-                  When will the store open?
+                  Choose Close Option
                 </span>
-                <div className="grid grid-cols-3 gap-1.5 rounded-md border border-neutral-200 bg-neutral-100 p-1">
+                <div className="grid grid-cols-2 gap-1.5 rounded-md border border-neutral-200 bg-neutral-100 p-1">
                   <button
                     type="button"
                     onClick={() => {
                       setStoreStatusError(null);
-                      setReopenMode('duration');
+                      setScheduleMode('close_and_open');
                     }}
-                    className={`rounded px-2 py-1.5 text-xs font-semibold transition-colors ${
-                      reopenMode === 'duration'
+                    className={`rounded px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                      scheduleMode === 'close_and_open'
                         ? 'bg-white text-[#0F5132] shadow-xs'
                         : 'text-neutral-600 hover:text-neutral-900'
                     }`}
                   >
-                    Timer (Hr/Min)
+                    Close &amp; Open
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setStoreStatusError(null);
-                      setReopenMode('schedule');
+                      setScheduleMode('no_timer');
                     }}
-                    className={`rounded px-2 py-1.5 text-xs font-semibold transition-colors ${
-                      reopenMode === 'schedule'
-                        ? 'bg-white text-[#0F5132] shadow-xs'
-                        : 'text-neutral-600 hover:text-neutral-900'
-                    }`}
-                  >
-                    Schedule Time
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStoreStatusError(null);
-                      setReopenMode('none');
-                    }}
-                    className={`rounded px-2 py-1.5 text-xs font-semibold transition-colors ${
-                      reopenMode === 'none'
-                        ? 'bg-white text-neutral-900 shadow-xs'
+                    className={`rounded px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                      scheduleMode === 'no_timer'
+                        ? 'bg-white text-red-700 shadow-xs'
                         : 'text-neutral-600 hover:text-neutral-900'
                     }`}
                   >
@@ -992,99 +1130,93 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                 </div>
               </div>
 
-              {reopenMode === 'duration' && (
+              {scheduleMode === 'close_and_open' ? (
                 <div className="mt-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="timer-hours" className="block text-[11px] font-medium text-neutral-600">
-                        Hours
-                      </label>
-                      <input
-                        id="timer-hours"
-                        type="number"
-                        min={0}
-                        max={168}
-                        value={timerHours}
-                        onChange={(e) => setTimerHours(e.target.value)}
-                        className="mt-1 h-9 w-full rounded-md border border-neutral-300 bg-white px-2.5 text-sm font-display font-semibold tabular-nums text-neutral-900 focus:border-[#0F5132] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="timer-minutes" className="block text-[11px] font-medium text-neutral-600">
-                        Minutes
-                      </label>
-                      <input
-                        id="timer-minutes"
-                        type="number"
-                        min={0}
-                        max={59}
-                        value={timerMinutes}
-                        onChange={(e) => setTimerMinutes(e.target.value)}
-                        className="mt-1 h-9 w-full rounded-md border border-neutral-300 bg-white px-2.5 text-sm font-display font-semibold tabular-nums text-neutral-900 focus:border-[#0F5132] focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[
-                      { label: '15m', h: '0', m: '15' },
-                      { label: '30m', h: '0', m: '30' },
-                      { label: '1h', h: '1', m: '0' },
-                      { label: '2h', h: '2', m: '0' },
-                      { label: '4h', h: '4', m: '0' },
-                    ].map((preset) => (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() => {
-                          setTimerHours(preset.h);
-                          setTimerMinutes(preset.m);
-                        }}
-                        className="rounded border border-neutral-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-neutral-700 hover:border-[#0F5132] hover:text-[#0F5132]"
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="schedule-close-datetime"
+                        className="block text-[11px] font-medium text-neutral-600"
                       >
-                        {preset.label}
+                        Close Date &amp; Time
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setScheduledCloseDateTime(toLocalDateTimeInputValue(new Date()))
+                        }
+                        className="text-[11px] font-semibold text-[#0F5132] hover:underline"
+                      >
+                        Set to Now
                       </button>
-                    ))}
+                    </div>
+                    <input
+                      id="schedule-close-datetime"
+                      type="datetime-local"
+                      value={scheduledCloseDateTime}
+                      onChange={(e) => setScheduledCloseDateTime(e.target.value)}
+                      className="mt-1 h-10 w-full rounded-md border border-neutral-300 bg-white px-3 text-sm font-medium text-neutral-900 focus:border-[#0F5132] focus:outline-none"
+                    />
                   </div>
+
+                  <div>
+                    <label
+                      htmlFor="schedule-open-datetime"
+                      className="block text-[11px] font-medium text-neutral-600"
+                    >
+                      Open Date &amp; Time
+                    </label>
+                    <input
+                      id="schedule-open-datetime"
+                      type="datetime-local"
+                      min={toLocalDateTimeInputValue(new Date())}
+                      value={scheduledOpenDateTime}
+                      onChange={(e) => setScheduledOpenDateTime(e.target.value)}
+                      className="mt-1 h-10 w-full rounded-md border border-neutral-300 bg-white px-3 text-sm font-medium text-neutral-900 focus:border-[#0F5132] focus:outline-none"
+                    />
+                  </div>
+
+                  {openTimePreview && openCountdownPreview && !openCountdownPreview.isDone && (
+                    <div className="rounded-md border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-xs text-emerald-950 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium">
+                          {preview.closesNow
+                            ? 'Closes immediately'
+                            : closeTimePreview
+                              ? `Closes ${closeTimePreview.dateTimeLabel}`
+                              : 'Closes soon'}
+                        </span>
+                        {closeCountdownPreview && !closeCountdownPreview.isDone && (
+                          <span className="font-display font-bold tabular-nums text-amber-800">
+                            {closeCountdownPreview.label}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 border-t border-emerald-200/70 pt-1">
+                        <span className="inline-flex items-center gap-1.5 font-medium">
+                          <Clock className="w-3.5 h-3.5 text-[#0F5132]" aria-hidden="true" />
+                          <span>Opens {openTimePreview.dateTimeLabel}</span>
+                        </span>
+                        <span className="font-display font-bold tabular-nums text-[#0F5132]">
+                          {openCountdownPreview.label}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-3 rounded-md border border-red-200 bg-red-50/70 p-3 text-xs text-red-900">
+                  Store will close immediately without a timer until you press <strong>Store Open</strong>.
                 </div>
               )}
 
-              {reopenMode === 'schedule' && (
-                <div className="mt-3 rounded-md border border-neutral-200 bg-neutral-50 p-3">
-                  <label
-                    htmlFor="schedule-open-datetime"
-                    className="block text-[11px] font-medium text-neutral-600"
-                  >
-                    Opening Date &amp; Time
-                  </label>
-                  <input
-                    id="schedule-open-datetime"
-                    type="datetime-local"
-                    min={toLocalDateTimeInputValue(new Date())}
-                    value={scheduledDateTime}
-                    onChange={(e) => setScheduledDateTime(e.target.value)}
-                    className="mt-1 h-10 w-full rounded-md border border-neutral-300 bg-white px-3 text-sm font-medium text-neutral-900 focus:border-[#0F5132] focus:outline-none"
-                  />
-                </div>
-              )}
-
-              {previewTime && previewCountdown && !previewCountdown.isDone && (
-                <div className="mt-3 flex items-center justify-between rounded-md border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950">
-                  <span className="inline-flex items-center gap-1.5 font-medium">
-                    <Clock className="w-3.5 h-3.5 text-[#0F5132]" aria-hidden="true" />
-                    <span>Opens {previewTime.dateTimeLabel}</span>
-                  </span>
-                  <span className="font-display font-bold tabular-nums text-[#0F5132]">
-                    {previewCountdown.label}
-                  </span>
-                </div>
-              )}
-
+              {/* Closed Message (shown in both Close & Open and No Timer) */}
               <div className="mt-4">
                 <label
                   htmlFor="store-closed-message"
                   className="block text-xs font-medium text-neutral-700"
                 >
-                  Message for students (optional)
+                  Message to display when closed (optional)
                 </label>
                 <textarea
                   id="store-closed-message"
@@ -1109,10 +1241,14 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                   type="button"
                   disabled={storeToggleBusy}
                   onClick={() => void handleConfirmCloseStore()}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-md bg-red-600 px-4 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                  className={`inline-flex min-h-[40px] items-center gap-2 rounded-md px-4 text-xs font-semibold text-white disabled:opacity-60 ${
+                    scheduleMode === 'close_and_open'
+                      ? 'bg-[#0F5132] hover:bg-[#0B3D26]'
+                      : 'bg-red-600 hover:bg-red-700'
+                  }`}
                 >
                   {storeToggleBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{reopenMode === 'none' ? 'Confirm Close' : 'Close & Start Timer'}</span>
+                  <span>{scheduleMode === 'close_and_open' ? 'Start Timer' : 'Store Close'}</span>
                 </button>
               </div>
             </div>

@@ -52,6 +52,7 @@ import { CustomerMarketplace } from './components/customer/CustomerMarketplace';
 import { CustomerOrders } from './components/customer/CustomerOrders';
 import { GuestWelcomeScreen } from './components/customer/GuestWelcomeScreen';
 import { PickupConfirmedModal } from './components/customer/PickupConfirmedModal';
+import { StoreClosedBanner } from './components/customer/StoreClosedBanner';
 import { StoreClosedView } from './components/customer/StoreClosedView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
@@ -492,29 +493,55 @@ export default function App() {
     };
   }, [supabaseReady, route, selectedStore]);
 
-  // Live 1-second tick when store is closed with a scheduled reopen timer
+  // Live 1-second tick when store is closed with a reopen timer or open with a scheduled close timer
   useEffect(() => {
-    if (storeStatus.is_open || !storeStatus.reopen_at) return;
-    setStoreClockMs(Date.now());
+    const hasPendingClose = Boolean(storeStatus.is_open && storeStatus.close_at);
+    const hasPendingReopen = Boolean(!storeStatus.is_open && storeStatus.reopen_at);
+    if (!hasPendingClose && !hasPendingReopen) return;
+
+    setStoreClockMs(Date.now() + serverOffsetMs);
     const activeStoreId = selectedStore;
+    let triggeredSync = false;
+
     const timer = window.setInterval(() => {
-      const now = Date.now();
+      const now = Date.now() + serverOffsetMs;
       setStoreClockMs(now);
-      if (storeStatus.reopen_at && new Date(storeStatus.reopen_at).getTime() <= now) {
+
+      const closeReached =
+        storeStatus.is_open &&
+        storeStatus.close_at &&
+        new Date(storeStatus.close_at).getTime() <= now;
+      const reopenReached =
+        !storeStatus.is_open &&
+        storeStatus.reopen_at &&
+        new Date(storeStatus.reopen_at).getTime() <= now;
+
+      if ((closeReached || reopenReached) && !triggeredSync) {
+        triggeredSync = true;
         void fetchStoreStatus(activeStoreId)
           .then((nextStatus) => {
             if (selectedStoreRef.current === activeStoreId) {
               setStoreStatus(nextStatus);
             }
           })
-          .catch(() => {});
+          .catch(() => {
+            triggeredSync = false;
+          });
         if (customerUserId) {
           void refreshProducts(activeStoreId);
         }
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [storeStatus.is_open, storeStatus.reopen_at, customerUserId, selectedStore, refreshProducts]);
+  }, [
+    storeStatus.is_open,
+    storeStatus.close_at,
+    storeStatus.reopen_at,
+    serverOffsetMs,
+    customerUserId,
+    selectedStore,
+    refreshProducts,
+  ]);
 
   // Customer live updates: Supabase Realtime + resilient foreground polling fallback
   useEffect(() => {
@@ -900,6 +927,7 @@ export default function App() {
   if (!storeIsOpenNow && activeTab !== 'orders') {
     return (
       <>
+        <StoreClosedBanner storeStatus={storeStatus} serverOffsetMs={serverOffsetMs} />
         <StoreClosedView
           selectedStore={selectedStore}
           onSelectStore={handleSelectStore}
@@ -926,6 +954,7 @@ export default function App() {
 
   return (
     <>
+      <StoreClosedBanner storeStatus={storeStatus} serverOffsetMs={serverOffsetMs} />
       {activeTab === 'home' && (
         <CustomerMarketplace
           selectedStore={selectedStore}

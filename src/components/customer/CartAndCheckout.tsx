@@ -118,7 +118,7 @@ export function CartAndCheckout({
 
     return (
       <div className="min-h-screen bg-white pb-24">
-        <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
+        <header className="sticky top-[var(--store-banner-height,0px)] z-30 border-b border-neutral-200 bg-white">
           <div className="mx-auto flex h-14 max-w-2xl items-center gap-2.5 px-4">
             <NightBiteLogo size="sm" showText={false} />
             <h1 className="font-display text-base font-bold text-neutral-900">
@@ -200,7 +200,7 @@ export function CartAndCheckout({
   if (entries.length === 0) {
     return (
       <div className="min-h-screen bg-white pb-24">
-        <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
+        <header className="sticky top-[var(--store-banner-height,0px)] z-30 border-b border-neutral-200 bg-white">
           <div className="mx-auto flex h-14 max-w-2xl items-center gap-2.5 px-4">
             <NightBiteLogo size="sm" showText={false} />
             <h1 className="font-display text-base font-bold text-neutral-900">
@@ -320,7 +320,7 @@ export function CartAndCheckout({
 
   return (
     <div className={`min-h-screen bg-white ${step === 'cart' ? 'pb-40' : 'pb-28'}`}>
-      <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
+      <header className="sticky top-[var(--store-banner-height,0px)] z-30 border-b border-neutral-200 bg-white">
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2.5 px-4">
           {step === 'checkout' ? (
             <button

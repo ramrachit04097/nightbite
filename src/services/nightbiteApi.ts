@@ -280,22 +280,27 @@ export async function setStoreStatusAdmin(
   const preservedAlert = (current.alert_message ?? '').trim();
   const preservedAlertMessages = current.alert_messages;
 
+  const hasSchedule = !isOpen || Boolean(closeAt);
+  const nextClosedMsg = hasSchedule ? closedMessage.trim() : '';
+  const nextReopenAt = hasSchedule ? reopenAt : null;
+  const nextCloseAt = isOpen ? closeAt : null;
+
   const { data, error } = await client.rpc('admin_set_store_status', {
     p_is_open: isOpen,
-    p_closed_message: closedMessage,
+    p_closed_message: nextClosedMsg,
     p_pickup_location: current.pickup_location,
-    p_reopen_at: isOpen ? null : reopenAt,
-    p_close_at: isOpen ? closeAt : null,
+    p_reopen_at: nextReopenAt,
+    p_close_at: nextCloseAt,
   });
 
   if (error) {
     const nowIso = new Date().toISOString();
     const payload: Record<string, unknown> = {
       is_open: isOpen,
-      closed_message: isOpen ? '' : closedMessage.trim(),
+      closed_message: nextClosedMsg,
       pickup_location: current.pickup_location || getDefaultPickupLocation(storeId),
-      reopen_at: isOpen ? null : reopenAt,
-      close_at: isOpen ? closeAt : null,
+      reopen_at: nextReopenAt,
+      close_at: nextCloseAt,
       alert_message: preservedAlert,
     };
     if (preservedAlertMessages !== undefined) {
@@ -398,7 +403,7 @@ export async function setPickupLocationAdmin(
     is_open: current.is_open,
     closed_message: current.closed_message,
     pickup_location: trimmed,
-    reopen_at: current.is_open ? null : current.reopen_at,
+    reopen_at: !current.is_open || current.close_at ? current.reopen_at : null,
     close_at: current.is_open ? current.close_at ?? null : null,
     alert_message: current.alert_message ?? '',
   };
@@ -483,7 +488,7 @@ export async function setAlertMessagesAdmin(
     is_open: current.is_open,
     closed_message: current.closed_message,
     pickup_location: current.pickup_location || getDefaultPickupLocation(storeId),
-    reopen_at: current.is_open ? null : current.reopen_at,
+    reopen_at: !current.is_open || current.close_at ? current.reopen_at : null,
     close_at: current.is_open ? current.close_at ?? null : null,
     alert_message: firstMessage,
     alert_messages: cleaned,

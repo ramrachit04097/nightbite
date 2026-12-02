@@ -67,12 +67,22 @@ export function formatCountdown(deadlineIso: string, serverNowMs: number): {
 }
 
 export function isStoreCurrentlyOpen(
-  status: { is_open: boolean; reopen_at?: string | null },
+  status: { is_open: boolean; reopen_at?: string | null; close_at?: string | null },
   nowMs = Date.now(),
 ): boolean {
-  if (status.is_open) return true;
-  if (!status.reopen_at) return false;
-  const reopenMs = new Date(status.reopen_at).getTime();
+  const reopenMs = status.reopen_at ? new Date(status.reopen_at).getTime() : NaN;
+  const closeMs = status.close_at ? new Date(status.close_at).getTime() : NaN;
+
+  if (status.is_open) {
+    if (!Number.isNaN(closeMs) && closeMs <= nowMs) {
+      if (!Number.isNaN(reopenMs) && reopenMs <= nowMs) {
+        return true;
+      }
+      return false;
+    }
+    return true;
+  }
+
   if (Number.isNaN(reopenMs)) return false;
   return reopenMs <= nowMs;
 }

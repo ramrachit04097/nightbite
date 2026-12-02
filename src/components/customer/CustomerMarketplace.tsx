@@ -150,7 +150,7 @@ export function CustomerMarketplace({
   return (
     <div className={`min-h-screen bg-white ${totalCartItems > 0 ? 'pb-36' : 'pb-20'}`}>
       {/* Compact Sticky Top Header with Search Button, User ID & Cart */}
-      <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
+      <header className="sticky top-[var(--store-banner-height,0px)] z-30 border-b border-neutral-200 bg-white">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
           <div className="flex items-center gap-2 min-w-0">
             <NightBiteLogo size="sm" />
