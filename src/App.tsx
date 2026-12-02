@@ -52,7 +52,6 @@ import { CustomerMarketplace } from './components/customer/CustomerMarketplace';
 import { CustomerOrders } from './components/customer/CustomerOrders';
 import { GuestWelcomeScreen } from './components/customer/GuestWelcomeScreen';
 import { PickupConfirmedModal } from './components/customer/PickupConfirmedModal';
-import { StoreClosedBanner } from './components/customer/StoreClosedBanner';
 import { StoreClosedView } from './components/customer/StoreClosedView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
@@ -927,7 +926,6 @@ export default function App() {
   if (!storeIsOpenNow && activeTab !== 'orders') {
     return (
       <>
-        <StoreClosedBanner storeStatus={storeStatus} serverOffsetMs={serverOffsetMs} />
         <StoreClosedView
           selectedStore={selectedStore}
           onSelectStore={handleSelectStore}
@@ -954,7 +952,6 @@ export default function App() {
 
   return (
     <>
-      <StoreClosedBanner storeStatus={storeStatus} serverOffsetMs={serverOffsetMs} />
       {activeTab === 'home' && (
         <CustomerMarketplace
           selectedStore={selectedStore}
@@ -965,6 +962,8 @@ export default function App() {
           onSearchChange={setSearchQuery}
           alertMessage={storeStatus.alert_message}
           alertMessages={storeStatus.alert_messages}
+          storeStatus={storeStatus}
+          serverOffsetMs={serverOffsetMs}
           cartQuantities={cartQuantities}
           comboOptInIds={comboOptInIds}
           totalCartItems={totalCartItems}
@@ -993,6 +992,8 @@ export default function App() {
           comboOptInIds={comboOptInIds}
           isBlocked={Boolean(serverStatus?.is_blocked)}
           hasActiveOrder={hasActiveOrder || Boolean(serverStatus?.has_active_order)}
+          storeStatus={storeStatus}
+          serverOffsetMs={serverOffsetMs}
           onIncrementItem={handleIncrementCart}
           onDecrementItem={handleDecrementCart}
           onAddComboItem={handleAddComboItem}
@@ -1010,6 +1011,7 @@ export default function App() {
           loading={loadingOrders}
           serverOffsetMs={serverOffsetMs}
           pickupLocation={storeStatus.pickup_location}
+          storeStatus={storeStatus}
           onExpireOverdue={handleExpireOverdue}
           onExtendDeadline={handleExtendDeadline}
           onCancelOrder={handleCancelOrder}

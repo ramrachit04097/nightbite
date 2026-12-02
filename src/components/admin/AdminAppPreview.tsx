@@ -290,6 +290,8 @@ export function AdminAppPreview({
                   onSearchChange={setSearchQuery}
                   alertMessage={activeStoreStatus.alert_message}
                   alertMessages={activeStoreStatus.alert_messages}
+                  storeStatus={activeStoreStatus}
+                  serverOffsetMs={serverOffsetMs}
                   cartQuantities={cartQuantities}
                   comboOptInIds={comboOptInIds}
                   totalCartItems={totalCartItems}
@@ -318,6 +320,8 @@ export function AdminAppPreview({
                   comboOptInIds={comboOptInIds}
                   isBlocked={false}
                   hasActiveOrder={false}
+                  storeStatus={activeStoreStatus}
+                  serverOffsetMs={serverOffsetMs}
                   onIncrementItem={handleIncrementCart}
                   onDecrementItem={handleDecrementCart}
                   onAddComboItem={handleAddComboItem}
@@ -336,6 +340,7 @@ export function AdminAppPreview({
                   loading={false}
                   serverOffsetMs={serverOffsetMs}
                   pickupLocation={activeStoreStatus.pickup_location}
+                  storeStatus={activeStoreStatus}
                   onExpireOverdue={async () => {}}
                   onExtendDeadline={async () => {}}
                   onCancelOrder={async () => {}}

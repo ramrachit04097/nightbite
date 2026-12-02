@@ -6,6 +6,7 @@ import {
   type Order,
   type QueuePositionInfo,
   type StoreId,
+  type StoreStatus,
 } from '../../types/database';
 import {
   extractErrorMessage,
@@ -17,6 +18,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { NightBiteLogo } from '../NightBiteLogo';
 import { ProductImage } from '../ProductImage';
 import { StatusLabel } from '../StatusLabel';
+import { StoreClosingBadge } from './StoreClosingBadge';
 
 interface CustomerOrdersProps {
   selectedStore: StoreId;
@@ -25,6 +27,7 @@ interface CustomerOrdersProps {
   loading: boolean;
   serverOffsetMs: number;
   pickupLocation: string;
+  storeStatus?: StoreStatus;
   onExpireOverdue: () => Promise<void>;
   onExtendDeadline: (orderId: string) => Promise<void>;
   onCancelOrder: (orderId: string) => Promise<void>;
@@ -38,6 +41,7 @@ export function CustomerOrders({
   loading,
   serverOffsetMs,
   pickupLocation,
+  storeStatus,
   onExpireOverdue,
   onExtendDeadline,
   onCancelOrder,
@@ -79,12 +83,15 @@ export function CustomerOrders({
 
   return (
     <div className="min-h-screen bg-white pb-24">
-      <header className="sticky top-[var(--store-banner-height,0px)] z-30 border-b border-neutral-200 bg-white">
-        <div className="mx-auto flex h-14 max-w-2xl items-center gap-2.5 px-4">
-          <NightBiteLogo size="sm" showText={false} />
-          <h1 className="font-display text-base font-bold text-neutral-900">
-            My Orders · {activeStore.name}
-          </h1>
+      <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
+        <div className="mx-auto flex h-14 max-w-2xl items-center justify-between gap-2.5 px-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <NightBiteLogo size="sm" showText={false} />
+            <h1 className="font-display text-base font-bold text-neutral-900 truncate">
+              My Orders · {activeStore.name}
+            </h1>
+          </div>
+          <StoreClosingBadge storeStatus={storeStatus} serverOffsetMs={serverOffsetMs} />
         </div>
       </header>
 
