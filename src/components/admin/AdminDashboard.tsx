@@ -43,6 +43,7 @@ import {
   fetchInvestmentResetAtAdmin,
   getServerStatus,
   resetInvestmentAdmin,
+  resetOrderNumbersAdmin,
   resetRevenueAdmin,
   setAlertMessagesAdmin,
   setPickupLocationAdmin,
@@ -826,6 +827,7 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                     await loadOrdersAndProducts();
                     await loadCustomers();
                   }}
+                  onResetOrderNumbers={resetOrderNumbersAdmin}
                 />
               )}
 

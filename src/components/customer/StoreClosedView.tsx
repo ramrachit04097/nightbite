@@ -18,7 +18,6 @@ interface StoreClosedViewProps {
 export function StoreClosedView({
   selectedStore,
   onSelectStore,
-  customerUserId,
   closedMessage,
   reopenAt,
   hasActiveOrder,
@@ -36,7 +35,6 @@ export function StoreClosedView({
   }, [reopenAt]);
 
   const activeStore = getStoreConfig(selectedStore);
-  const shortId = customerUserId ? customerUserId.slice(0, 8) : 'guest';
   const trimmedMessage = closedMessage.trim();
   const countdown = reopenAt ? formatReopenCountdown(reopenAt, nowMs) : null;
   const scheduledTime = reopenAt ? formatReopenTime(reopenAt, nowMs) : null;
@@ -47,13 +45,15 @@ export function StoreClosedView({
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
           <NightBiteLogo size="sm" />
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-xs text-neutral-700">
-              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0F5132] text-white">
-                <User className="w-3 h-3" />
+            <div
+              role="img"
+              aria-label="Customer profile"
+              title="Customer profile"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-neutral-200 bg-neutral-50"
+            >
+              <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0F5132] text-white">
+                <User className="h-3.5 w-3.5" aria-hidden="true" />
               </div>
-              <span className="font-mono font-medium text-[11px] text-neutral-800">
-                #{shortId}
-              </span>
             </div>
           </div>
         </div>

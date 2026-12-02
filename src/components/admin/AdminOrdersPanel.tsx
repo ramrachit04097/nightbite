@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, Eye, Trash2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, RotateCcw, Trash2, X } from 'lucide-react';
 import { OrderStatus, type Order } from '../../types/database';
 import { extractErrorMessage, formatCountdown, formatINR, formatISTDateTime } from '../../utils/format';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -23,6 +23,7 @@ interface AdminOrdersPanelProps {
   onConfirmCollection: (orderId: string) => Promise<void>;
   onCancelOrder: (orderId: string) => Promise<void>;
   onDeleteOrders: (orderIds: string[]) => Promise<void>;
+  onResetOrderNumbers: () => Promise<void>;
 }
 
 const ORDER_TABS: { id: AdminOrderTab; label: string }[] = [
@@ -45,7 +46,8 @@ const HISTORY_STATUSES = new Set<OrderStatus>([
 type PendingAction =
   | { type: 'collect'; order: Order }
   | { type: 'cancel'; order: Order }
-  | { type: 'delete'; orderIds: string[]; label: string };
+  | { type: 'delete'; orderIds: string[]; label: string }
+  | { type: 'reset_order_numbers' };
 
 export function AdminOrdersPanel({
   orders,
@@ -55,9 +57,11 @@ export function AdminOrdersPanel({
   onConfirmCollection,
   onCancelOrder,
   onDeleteOrders,
+  onResetOrderNumbers,
 }: AdminOrdersPanelProps) {
   const [nowMs, setNowMs] = useState(() => Date.now() + serverOffsetMs);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [processing, setProcessing] = useState(false);
   const [detailOrder, setDetailOrder] = useState<Order | null>(null);
@@ -137,6 +141,7 @@ export function AdminOrdersPanel({
   const handleConfirmAction = async () => {
     if (!pendingAction) return;
     setActionError(null);
+    setActionSuccess(null);
     setProcessing(true);
     try {
       if (pendingAction.type === 'collect') {
@@ -150,6 +155,9 @@ export function AdminOrdersPanel({
           for (const id of pendingAction.orderIds) next.delete(id);
           return next;
         });
+      } else if (pendingAction.type === 'reset_order_numbers') {
+        await onResetOrderNumbers();
+        setActionSuccess('Order numbering reset — future orders will start again from #1.');
       }
       setPendingAction(null);
     } catch (err) {
@@ -189,39 +197,62 @@ export function AdminOrdersPanel({
           confirmLabel: 'DELETE PERMANENTLY',
           tone: 'danger' as const,
         };
+      case 'reset_order_numbers':
+        return {
+          title: 'Reset Order Numbering to #1?',
+          description:
+            'Future orders placed in this store will start numbering again from #1. Existing and past orders will keep their current order numbers.',
+          confirmLabel: 'RESET TO #1',
+          tone: 'primary' as const,
+        };
     }
   })();
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-1 rounded-lg border border-neutral-200 bg-neutral-100 p-1">
-        {ORDER_TABS.map((tab) => {
-          const count =
-            tab.id === 'ALL'
-              ? orders.length
-              : orders.filter((o) => o.status === tab.id).length;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => {
-                setActionError(null);
-                onTabChange(tab.id);
-              }}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                active
-                  ? 'bg-white text-neutral-900 shadow-xs'
-                  : 'text-neutral-600 hover:text-neutral-900'
-              }`}
-            >
-              {tab.label}{' '}
-              <span className="ml-1 font-mono text-[11px] tabular-nums text-neutral-400">
-                {count}
-              </span>
-            </button>
-          );
-        })}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-neutral-200 bg-neutral-100 p-1">
+          {ORDER_TABS.map((tab) => {
+            const count =
+              tab.id === 'ALL'
+                ? orders.length
+                : orders.filter((o) => o.status === tab.id).length;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActionError(null);
+                  onTabChange(tab.id);
+                }}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-white text-neutral-900 shadow-xs'
+                    : 'text-neutral-600 hover:text-neutral-900'
+                }`}
+              >
+                {tab.label}{' '}
+                <span className="ml-1 font-mono text-[11px] tabular-nums text-neutral-400">
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActionError(null);
+            setActionSuccess(null);
+            setPendingAction({ type: 'reset_order_numbers' });
+          }}
+          className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-700 transition-colors hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900"
+        >
+          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Reset Order #</span>
+        </button>
       </div>
 
       {/* Selection & Order History Deletion Toolbar */}
@@ -295,6 +326,26 @@ export function AdminOrdersPanel({
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {actionSuccess && (
+        <div
+          role="status"
+          className="flex items-start justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-xs font-medium text-[#0F5132]"
+        >
+          <div className="flex items-start gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{actionSuccess}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionSuccess(null)}
+            aria-label="Dismiss notice"
+            className="text-[#0F5132] hover:text-[#0B3D26]"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 

@@ -1255,6 +1255,22 @@ export async function deleteOrdersAdmin(orderIds: string[]): Promise<number> {
   return Number(data ?? 0);
 }
 
+export async function resetOrderNumbersAdmin(): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('admin_reset_order_numbers');
+  if (error) {
+    if (
+      error.message.includes('admin_reset_order_numbers') ||
+      error.message.includes('schema cache')
+    ) {
+      throw new Error(
+        'Database update required: run supabase/migrations/020_order_number_reset.sql in your Supabase SQL Editor.',
+      );
+    }
+    throw new Error(error.message);
+  }
+}
+
 function getRevenueResetStorageKey(storeId: StoreId): string {
   return storeId === 'ganga_b'
     ? 'nightbite_revenue_reset_at'

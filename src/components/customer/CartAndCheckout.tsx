@@ -152,13 +152,16 @@ export function CartAndCheckout({
                 : 'Your order is confirmed and ready for self pickup!'}
             </p>
 
-            <div className="mt-6 border-t border-neutral-100 pt-4 text-left space-y-2 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-neutral-500">Order ID</span>
-                <span className="font-mono font-semibold text-neutral-900">
-                  #{confirmedOrder.order_number}
-                </span>
-              </div>
+            <div className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-4 py-3">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#0F5132]">
+                Order Number
+              </p>
+              <p className="mt-0.5 font-display text-3xl font-extrabold tracking-tight tabular-nums text-[#0F5132]">
+                #{confirmedOrder.order_number}
+              </p>
+            </div>
+
+            <div className="mt-4 border-t border-neutral-100 pt-4 text-left space-y-2 text-sm">
               {isQueued && confirmedOrder.queue_position && (
                 <div className="flex items-center justify-between">
                   <span className="text-neutral-500">Queue Line</span>

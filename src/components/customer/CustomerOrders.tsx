@@ -222,10 +222,13 @@ function ActiveOrderCard({
     <div className="rounded-lg border-2 border-[#0F5132] bg-white p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="font-mono text-sm font-bold text-neutral-900">
-            ORDER #{order.order_number}
+          <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+            Order Number
           </p>
-          <p className="mt-0.5 text-xs text-neutral-500">
+          <p className="mt-0.5 font-display text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-[#0F5132] leading-none">
+            #{order.order_number}
+          </p>
+          <p className="mt-1.5 text-xs text-neutral-500">
             {formatISTDateTime(order.created_at)}
           </p>
         </div>
@@ -412,8 +415,8 @@ function OrderHistoryCard({ order }: { order: Order }) {
     <div className="rounded-lg border border-neutral-200 bg-white p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="font-mono text-xs font-bold text-neutral-900">
-            ORDER #{order.order_number}
+          <p className="font-display text-lg font-extrabold tracking-tight tabular-nums text-neutral-900 leading-tight">
+            Order #{order.order_number}
           </p>
           <p className="mt-0.5 text-xs text-neutral-500">
             {formatISTDateTime(order.created_at)}

@@ -71,14 +71,14 @@ export function PickupConfirmedModal({
               <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
-              <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#0F5132]">
-                Order #{order.order_number} Confirmed
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#0F5132]">
+                Ready for Pickup
               </p>
               <h2
                 id="pickup-popup-title"
-                className="font-display text-lg font-bold text-neutral-900"
+                className="font-display text-xl sm:text-2xl font-extrabold tracking-tight tabular-nums text-neutral-950"
               >
-                Ready for Pickup
+                Order #{order.order_number}
               </h2>
             </div>
           </div>
