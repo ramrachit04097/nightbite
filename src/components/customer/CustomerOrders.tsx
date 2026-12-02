@@ -84,18 +84,18 @@ export function CustomerOrders({
   return (
     <div className="min-h-screen bg-white pb-24">
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
-        <div className="mx-auto flex h-14 max-w-2xl items-center justify-between gap-2.5 px-4">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <NightBiteLogo size="sm" showText={false} />
-            <h1 className="font-display text-base font-bold text-neutral-900 truncate">
-              My Orders · {activeStore.name}
-            </h1>
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4">
+          <div className="flex items-center gap-2 min-w-0">
+            <NightBiteLogo size="sm" />
+            <StoreClosingBadge storeStatus={storeStatus} serverOffsetMs={serverOffsetMs} />
           </div>
-          <StoreClosingBadge storeStatus={storeStatus} serverOffsetMs={serverOffsetMs} />
         </div>
       </header>
 
-      <main className="mx-auto max-w-2xl px-4 pt-4 space-y-6">
+      <main className="mx-auto max-w-2xl px-4 pt-4 space-y-5">
+        <h1 className="font-display text-base font-bold text-neutral-900">
+          My Orders · {activeStore.name}
+        </h1>
         {loading ? (
           <div className="space-y-3">
             {Array.from({ length: 2 }).map((_, i) => (

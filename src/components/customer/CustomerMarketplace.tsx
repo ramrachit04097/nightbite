@@ -5,8 +5,6 @@ import {
   Minus,
   Plus,
   Search,
-  ShoppingBag,
-  User,
   X,
 } from 'lucide-react';
 import {
@@ -25,7 +23,6 @@ import {
 } from '../../utils/format';
 import { NightBiteLogo } from '../NightBiteLogo';
 import { ProductImage } from '../ProductImage';
-import { PWAInstallButton } from '../PWAInstallButton';
 import { StoreSelector } from '../StoreSelector';
 import { ComboOfferSheet } from './ComboOfferSheet';
 import { StoreClosingBadge } from './StoreClosingBadge';
@@ -49,7 +46,7 @@ interface CustomerMarketplaceProps {
   onIncrementItem: (product: Product) => void;
   onDecrementItem: (productId: string) => void;
   onAddComboItem: (product: Product) => void;
-  onOpenCart: () => void;
+  onOpenCart?: () => void;
   onOpenCheckout: () => void;
 }
 
@@ -155,97 +152,17 @@ export function CustomerMarketplace({
 
   return (
     <div className={`min-h-screen bg-white ${totalCartItems > 0 ? 'pb-36' : 'pb-20'}`}>
-      {/* Compact Sticky Top Header with Search Button, User ID & Cart */}
+      {/* Clean Sticky Top Header with NightBite Logo & Closing Timer */}
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
-        <div className="mx-auto flex min-h-14 max-w-6xl flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-1.5">
-          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4">
+          <div className="flex items-center gap-2 min-w-0">
             <NightBiteLogo size="sm" />
             <StoreClosingBadge
               storeStatus={storeStatus}
               serverOffsetMs={serverOffsetMs}
             />
           </div>
-
-          <div className="flex items-center gap-2">
-            <PWAInstallButton compact />
-
-            {/* Search Button (to the left of user profile ID) */}
-            <button
-              type="button"
-              onClick={() => setSearchOpen((prev) => !prev)}
-              aria-label="Search snacks"
-              className={`relative inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors shrink-0 ${
-                searchQuery || searchOpen
-                  ? 'border-[#0F5132] bg-emerald-50 text-[#0F5132]'
-                  : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
-              }`}
-            >
-              <Search className="w-4 h-4 text-[#0F5132]" aria-hidden="true" />
-              <span className="hidden sm:inline">Search</span>
-              {searchQuery && (
-                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#0F5132] text-[10px] font-bold text-white">
-                  1
-                </span>
-              )}
-            </button>
-
-            {/* User Profile Icon */}
-            <div
-              role="img"
-              aria-label="Customer profile"
-              title="Customer profile"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-neutral-200 bg-neutral-50"
-            >
-              <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0F5132] text-white">
-                <User className="h-3.5 w-3.5" aria-hidden="true" />
-              </div>
-            </div>
-
-            {/* Cart Button */}
-            <button
-              type="button"
-              onClick={onOpenCart}
-              aria-label={`Open cart with ${totalCartItems} items`}
-              className="relative inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 text-sm font-medium text-neutral-900 transition-colors hover:bg-neutral-50 shrink-0"
-            >
-              <ShoppingBag className="w-4 h-4 text-[#0F5132]" aria-hidden="true" />
-              <span className="font-display tabular-nums text-xs font-bold tracking-tight">
-                {totalCartItems}
-              </span>
-            </button>
-          </div>
         </div>
-
-        {/* Collapsible Search Input Bar */}
-        {(searchOpen || searchQuery) && (
-          <div className="border-t border-neutral-100 bg-neutral-50 px-4 py-2.5">
-            <div className="mx-auto max-w-6xl relative">
-              <Search
-                className="pointer-events-none absolute left-3.5 top-1/2 w-4 h-4 -translate-y-1/2 text-neutral-400"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                autoFocus
-                value={searchQuery}
-                onChange={(e) => onSearchChange(e.target.value)}
-                placeholder="Search snacks, chips, chocolates..."
-                aria-label="Search snacks"
-                className="h-10 w-full rounded-lg border border-neutral-200 bg-white pl-10 pr-10 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-[#0F5132] focus:outline-none"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => onSearchChange('')}
-                  aria-label="Clear search"
-                  className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-neutral-400 hover:text-neutral-700"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          </div>
-        )}
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-3">
@@ -305,11 +222,52 @@ export function CustomerMarketplace({
 
         {/* Product Section */}
         <section className="mt-3" aria-labelledby="snacks-heading">
-          <div className="mb-3">
+          <div className="mb-3 flex items-center justify-between gap-2">
             <h1 id="snacks-heading" className="font-display text-base font-bold text-neutral-900">
               Snacks &amp; More
             </h1>
+            <button
+              type="button"
+              onClick={() => setSearchOpen((prev) => !prev)}
+              aria-label="Search snacks"
+              className={`relative inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors shrink-0 ${
+                searchQuery || searchOpen
+                  ? 'border-[#0F5132] bg-emerald-50 text-[#0F5132]'
+                  : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
+              }`}
+            >
+              <Search className="w-3.5 h-3.5 text-[#0F5132]" aria-hidden="true" />
+              <span>Search</span>
+            </button>
           </div>
+
+          {(searchOpen || searchQuery) && (
+            <div className="mb-3 relative">
+              <Search
+                className="pointer-events-none absolute left-3.5 top-1/2 w-4 h-4 -translate-y-1/2 text-neutral-400"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder="Search snacks, chips, chocolates..."
+                aria-label="Search snacks"
+                className="h-10 w-full rounded-lg border border-neutral-200 bg-white pl-10 pr-10 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-[#0F5132] focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-neutral-400 hover:text-neutral-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          )}
 
           {loading ? (
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 sm:gap-4">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Clock, Moon, ReceiptText, User } from 'lucide-react';
+import { Clock, Moon, ReceiptText } from 'lucide-react';
 import { getStoreConfig, type StoreId } from '../../types/database';
 import { formatReopenCountdown, formatReopenTime } from '../../utils/format';
 import { NightBiteLogo } from '../NightBiteLogo';
@@ -42,19 +42,9 @@ export function StoreClosedView({
   return (
     <div className="min-h-screen bg-white pb-24">
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
-          <NightBiteLogo size="sm" />
-          <div className="flex items-center gap-2">
-            <div
-              role="img"
-              aria-label="Customer profile"
-              title="Customer profile"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-neutral-200 bg-neutral-50"
-            >
-              <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0F5132] text-white">
-                <User className="h-3.5 w-3.5" aria-hidden="true" />
-              </div>
-            </div>
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4">
+          <div className="flex items-center gap-2 min-w-0">
+            <NightBiteLogo size="sm" />
           </div>
         </div>
       </header>
