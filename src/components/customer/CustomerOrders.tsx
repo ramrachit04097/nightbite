@@ -222,17 +222,18 @@ function ActiveOrderCard({
     <div className="rounded-lg border-2 border-[#0F5132] bg-white p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
-            Order Number
-          </p>
-          <p className="mt-0.5 font-display text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-[#0F5132] leading-none">
-            #{order.order_number}
-          </p>
-          <p className="mt-1.5 text-xs text-neutral-500">
+          <div className="flex items-center gap-2.5">
+            <span style={{ fontFamily: 'Courier New, Courier, monospace' }} className="text-xs sm:text-sm font-bold uppercase tracking-wider text-neutral-700">
+              Order Number
+            </span>
+            <span style={{ fontFamily: 'monospace' }} className="inline-flex items-center rounded-lg bg-emerald-100 px-3 py-0.5 font-display text-xl sm:text-2xl font-extrabold tabular-nums text-[#0F5132] shadow-xs">
+              #{order.order_number}
+            </span>
+          </div>
+          <p style={{ fontFamily: 'Arial, sans-serif', fontWeight: 'bold' }} className="mt-1 text-xs text-neutral-500">
             {formatISTDateTime(order.created_at)}
           </p>
         </div>
-        <StatusLabel status={order.status} readyText />
       </div>
 
       {isAccepted && countdown ? (
