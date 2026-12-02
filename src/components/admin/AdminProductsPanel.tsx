@@ -51,6 +51,47 @@ export function AdminProductsPanel({
   const [adjustModalKey, setAdjustModalKey] = useState<string | null>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
 
+  type ProductFilter = 'ALL' | 'IN_STOCK' | 'LOW_STOCK' | 'RESERVED' | 'OUT_OF_STOCK';
+  const [productFilter, setProductFilter] = useState<ProductFilter>('ALL');
+
+  const filteredProducts = useMemo(() => {
+    return products.filter((p) => {
+      const available = getAvailableStock(p.total_stock, p.reserved_stock);
+      if (productFilter === 'IN_STOCK') return available > 0;
+      if (productFilter === 'LOW_STOCK') return available > 0 && available <= 5;
+      if (productFilter === 'RESERVED') return p.reserved_stock > 0;
+      if (productFilter === 'OUT_OF_STOCK') return available === 0;
+      return true;
+    });
+  }, [products, productFilter]);
+
+  const productFilters: { id: ProductFilter; label: string; count: number }[] = [
+    { id: 'ALL', label: 'All Products', count: products.length },
+    {
+      id: 'IN_STOCK',
+      label: 'In Stock',
+      count: products.filter((p) => getAvailableStock(p.total_stock, p.reserved_stock) > 0).length,
+    },
+    {
+      id: 'LOW_STOCK',
+      label: 'Low Stock',
+      count: products.filter((p) => {
+        const avail = getAvailableStock(p.total_stock, p.reserved_stock);
+        return avail > 0 && avail <= 5;
+      }).length,
+    },
+    {
+      id: 'RESERVED',
+      label: 'Reserved',
+      count: products.filter((p) => p.reserved_stock > 0).length,
+    },
+    {
+      id: 'OUT_OF_STOCK',
+      label: 'Out of Stock',
+      count: products.filter((p) => getAvailableStock(p.total_stock, p.reserved_stock) === 0).length,
+    },
+  ];
+
   const productIdsSet = useMemo(() => new Set(products.map((p) => p.id)), [products]);
   const selectedIds = useMemo(() => {
     const next = new Set<string>();
@@ -65,21 +106,39 @@ export function AdminProductsPanel({
     [products, selectedIds],
   );
 
-  const allSelected = products.length > 0 && selectedIds.size === products.length;
-  const someSelected = selectedIds.size > 0 && selectedIds.size < products.length;
+  const filteredProductIdsSet = useMemo(
+    () => new Set(filteredProducts.map((p) => p.id)),
+    [filteredProducts],
+  );
+  const filteredSelectedCount = useMemo(() => {
+    let count = 0;
+    for (const id of selectedIds) {
+      if (filteredProductIdsSet.has(id)) count++;
+    }
+    return count;
+  }, [selectedIds, filteredProductIdsSet]);
+
+  const allFilteredSelected =
+    filteredProducts.length > 0 && filteredSelectedCount === filteredProducts.length;
+  const someFilteredSelected =
+    filteredSelectedCount > 0 && filteredSelectedCount < filteredProducts.length;
 
   useEffect(() => {
     if (selectAllRef.current) {
-      selectAllRef.current.indeterminate = someSelected;
+      selectAllRef.current.indeterminate = someFilteredSelected;
     }
-  }, [someSelected]);
+  }, [someFilteredSelected]);
 
   const toggleSelectAll = () => {
-    if (allSelected) {
-      setRawSelectedIds(new Set());
-    } else {
-      setRawSelectedIds(new Set(products.map((p) => p.id)));
-    }
+    setRawSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        for (const p of filteredProducts) next.delete(p.id);
+      } else {
+        for (const p of filteredProducts) next.add(p.id);
+      }
+      return next;
+    });
   };
 
   const toggleProductSelection = (productId: string) => {
@@ -205,20 +264,46 @@ export function AdminProductsPanel({
       )}
 
       {products.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-neutral-200 bg-neutral-100 p-1">
+          {productFilters.map((tab) => {
+            const active = productFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setProductFilter(tab.id)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-white text-neutral-900 shadow-xs'
+                    : 'text-neutral-600 hover:text-neutral-900'
+                }`}
+              >
+                {tab.label}{' '}
+                <span className="ml-1 font-mono text-[11px] tabular-nums text-neutral-400">
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {products.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-neutral-50/70 px-3.5 py-2.5">
           <div className="flex flex-wrap items-center gap-3">
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-neutral-700 select-none">
               <input
                 ref={selectAllRef}
                 type="checkbox"
-                checked={allSelected}
+                checked={allFilteredSelected}
+                disabled={filteredProducts.length === 0}
                 onChange={toggleSelectAll}
                 className="h-4 w-4 rounded border-neutral-300 accent-[#0F5132]"
               />
               <span>
                 {selectedIds.size > 0
-                  ? `${selectedIds.size} of ${products.length} selected`
-                  : `Select all (${products.length})`}
+                  ? `${selectedIds.size} selected`
+                  : `Select all (${filteredProducts.length})`}
               </span>
             </label>
 
@@ -235,9 +320,11 @@ export function AdminProductsPanel({
         </div>
       )}
 
-      {products.length === 0 ? (
+      {filteredProducts.length === 0 ? (
         <div className="rounded-lg border border-neutral-200 bg-white py-12 text-center text-sm text-neutral-500">
-          No products added yet. Click &ldquo;Add Product&rdquo; to list your first snack.
+          {products.length === 0
+            ? 'No products added yet. Click "Add Product" to list your first snack.'
+            : 'No products match this filter.'}
         </div>
       ) : (
         <>
@@ -259,7 +346,7 @@ export function AdminProductsPanel({
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100">
-                {products.map((product) => {
+                {filteredProducts.map((product) => {
                   const available = getAvailableStock(product.total_stock, product.reserved_stock);
                   const isSelected = selectedIds.has(product.id);
                   return (
@@ -351,7 +438,7 @@ export function AdminProductsPanel({
 
           {/* Mobile Product Cards */}
           <div className="space-y-2.5 md:hidden">
-            {products.map((product) => {
+            {filteredProducts.map((product) => {
               const available = getAvailableStock(product.total_stock, product.reserved_stock);
               const isSelected = selectedIds.has(product.id);
               return (
