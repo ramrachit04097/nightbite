@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertCircle, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import type { CustomerSummary } from '../../types/database';
 import {
   extractErrorMessage,
@@ -24,6 +24,22 @@ export function AdminCustomersPanel({
   const [target, setTarget] = useState<CustomerSummary | null>(null);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredCustomers = normalizedQuery
+    ? customers.filter((c) => {
+        const displayName = getCustomerDisplayName(c.id, customerLabelMap).toLowerCase();
+        const statusLabel = c.is_blocked ? 'blocked' : 'active';
+        const joinedLabel = formatISTDate(c.created_at).toLowerCase();
+        return (
+          displayName.includes(normalizedQuery) ||
+          statusLabel.includes(normalizedQuery) ||
+          joinedLabel.includes(normalizedQuery) ||
+          c.id.toLowerCase().includes(normalizedQuery)
+        );
+      })
+    : customers;
 
   const handleConfirm = async () => {
     if (!target) return;
@@ -49,6 +65,31 @@ export function AdminCustomersPanel({
         <p className="text-xs text-neutral-500">
           Guest student accounts and order statistics. Blocking prevents new orders while keeping order history intact.
         </p>
+      </div>
+
+      <div className="relative">
+        <Search
+          className="pointer-events-none absolute left-3.5 top-1/2 w-4 h-4 -translate-y-1/2 text-neutral-400"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search user by name (e.g. User 1), status, or join date..."
+          aria-label="Search user"
+          className="h-10 w-full rounded-lg border border-neutral-200 bg-white pl-10 pr-10 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-[#0F5132] focus:outline-none"
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            aria-label="Clear user search"
+            className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-neutral-400 hover:text-neutral-700"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
       {error && (
@@ -82,14 +123,27 @@ export function AdminCustomersPanel({
                   Loading customer accounts...
                 </td>
               </tr>
-            ) : customers.length === 0 ? (
+            ) : filteredCustomers.length === 0 ? (
               <tr>
                 <td colSpan={8} className="px-4 py-10 text-center text-sm text-neutral-500">
-                  No guest customers registered yet.
+                  {normalizedQuery ? (
+                    <div className="space-y-2">
+                      <p>No users matching &ldquo;{searchQuery.trim()}&rdquo;.</p>
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        className="text-xs font-semibold text-[#0F5132] hover:underline"
+                      >
+                        Clear search
+                      </button>
+                    </div>
+                  ) : (
+                    'No guest customers registered yet.'
+                  )}
                 </td>
               </tr>
             ) : (
-              customers.map((c) => (
+              filteredCustomers.map((c) => (
                 <tr key={c.id} className="hover:bg-neutral-50/70">
                   <td className="px-4 py-3 font-display text-xs font-semibold text-neutral-900">
                     {getCustomerDisplayName(c.id, customerLabelMap)}
