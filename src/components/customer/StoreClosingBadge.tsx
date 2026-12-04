@@ -40,11 +40,11 @@ export function StoreClosingBadge({
     <span
       role="status"
       aria-label={`Closing in ${closeCountdown.label}`}
-      className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-[#ffe69b] px-2 py-0.5 text-[11px] sm:text-xs font-bold text-[#0a0a0a] whitespace-nowrap shrink-0 shadow-2xs"
+      className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-[#fff5c0] px-2 py-0.5 text-[11px] sm:text-xs font-bold text-[#0a0a0a] whitespace-nowrap shrink-0 shadow-2xs"
     >
       <Clock className="h-3 w-3 shrink-0 text-amber-800" aria-hidden="true" />
       <span>Closing in</span>
-      <span className="font-display font-bold tabular-nums text-[#ff0000]">
+      <span className="font-[Arial] font-bold not-italic no-underline tabular-nums text-[#ff0000]">
         {closeCountdown.label}
       </span>
     </span>
