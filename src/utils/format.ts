@@ -255,3 +255,65 @@ export function extractErrorMessage(err: unknown, fallback = 'Something went wro
   }
   return raw;
 }
+
+export function buildCustomerLabelMap(
+  customers: {
+    id: string;
+    created_at: string;
+    guest_number?: number | null;
+    guest_name?: string | null;
+  }[],
+  orders: { user_id: string; created_at: string }[] = [],
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  const sortedCustomers = [...customers].sort((a, b) => {
+    const diff = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+    return diff !== 0 ? diff : a.id.localeCompare(b.id);
+  });
+
+  let nextNum = 1;
+  for (const customer of sortedCustomers) {
+    if (customer.guest_name && customer.guest_name.trim()) {
+      map[customer.id] = customer.guest_name.trim();
+    } else if (
+      typeof customer.guest_number === 'number' &&
+      Number.isFinite(customer.guest_number) &&
+      customer.guest_number > 0
+    ) {
+      map[customer.id] = `User ${customer.guest_number}`;
+      nextNum = Math.max(nextNum, customer.guest_number + 1);
+    } else {
+      map[customer.id] = `User ${nextNum}`;
+      nextNum += 1;
+    }
+  }
+
+  const missingUsers = new Map<string, number>();
+  for (const order of orders) {
+    if (map[order.user_id]) continue;
+    const ts = new Date(order.created_at).getTime();
+    const prev = missingUsers.get(order.user_id);
+    if (prev === undefined || ts < prev) {
+      missingUsers.set(order.user_id, ts);
+    }
+  }
+
+  const sortedMissing = [...missingUsers.entries()].sort((a, b) => {
+    const diff = a[1] - b[1];
+    return diff !== 0 ? diff : a[0].localeCompare(b[0]);
+  });
+
+  for (const [userId] of sortedMissing) {
+    map[userId] = `User ${nextNum}`;
+    nextNum += 1;
+  }
+
+  return map;
+}
+
+export function getCustomerDisplayName(
+  userId: string,
+  customerLabelMap?: Record<string, string>,
+): string {
+  return customerLabelMap?.[userId] ?? 'Guest User';
+}

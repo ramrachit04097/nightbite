@@ -105,6 +105,8 @@ export interface CustomerSummary {
   completed_orders: number;
   cancelled_orders: number;
   expired_orders: number;
+  guest_number?: number | null;
+  guest_name?: string | null;
 }
 
 export interface ServerStatus {

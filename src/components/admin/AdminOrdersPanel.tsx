@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Eye, RotateCcw, Trash2, X } from 'lucide-react';
 import { OrderStatus, type Order } from '../../types/database';
-import { extractErrorMessage, formatCountdown, formatINR, formatISTDateTime } from '../../utils/format';
+import {
+  extractErrorMessage,
+  formatCountdown,
+  formatINR,
+  formatISTDateTime,
+  getCustomerDisplayName,
+} from '../../utils/format';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ProductImage } from '../ProductImage';
 import { StatusLabel } from '../StatusLabel';
@@ -17,6 +23,7 @@ export type AdminOrderTab =
 
 interface AdminOrdersPanelProps {
   orders: Order[];
+  customerLabelMap: Record<string, string>;
   activeTab: AdminOrderTab;
   serverOffsetMs: number;
   onTabChange: (tab: AdminOrderTab) => void;
@@ -51,6 +58,7 @@ type PendingAction =
 
 export function AdminOrdersPanel({
   orders,
+  customerLabelMap,
   activeTab,
   serverOffsetMs,
   onTabChange,
@@ -410,8 +418,8 @@ export function AdminOrdersPanel({
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 font-mono text-[11px] text-neutral-500">
-                        Customer: {order.user_id}
+                      <p className="mt-1 text-xs font-medium text-neutral-600">
+                        Customer: <span className="font-semibold text-neutral-900">{getCustomerDisplayName(order.user_id, customerLabelMap)}</span>
                       </p>
                     </div>
                   </div>
@@ -580,9 +588,9 @@ export function AdminOrdersPanel({
 
             <dl className="mt-4 grid grid-cols-2 gap-2 rounded-md bg-neutral-50 p-3 text-xs">
               <div>
-                <dt className="text-neutral-500">Customer UUID</dt>
-                <dd className="mt-0.5 font-mono text-[11px] break-all text-neutral-900">
-                  {detailOrder.user_id}
+                <dt className="text-neutral-500">Customer</dt>
+                <dd className="mt-0.5 font-display text-xs font-semibold text-neutral-900">
+                  {getCustomerDisplayName(detailOrder.user_id, customerLabelMap)}
                 </dd>
               </div>
               <div>

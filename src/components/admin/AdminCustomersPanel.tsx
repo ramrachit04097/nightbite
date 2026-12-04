@@ -1,17 +1,23 @@
 import { useState } from 'react';
 import { AlertCircle, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { CustomerSummary } from '../../types/database';
-import { extractErrorMessage, formatISTDate } from '../../utils/format';
+import {
+  extractErrorMessage,
+  formatISTDate,
+  getCustomerDisplayName,
+} from '../../utils/format';
 import { ConfirmDialog } from '../ConfirmDialog';
 
 interface AdminCustomersPanelProps {
   customers: CustomerSummary[];
+  customerLabelMap: Record<string, string>;
   loading: boolean;
   onToggleBlock: (userId: string, block: boolean) => Promise<void>;
 }
 
 export function AdminCustomersPanel({
   customers,
+  customerLabelMap,
   loading,
   onToggleBlock,
 }: AdminCustomersPanelProps) {
@@ -59,7 +65,7 @@ export function AdminCustomersPanel({
         <table className="w-full text-left text-sm">
           <thead className="border-b border-neutral-200 bg-neutral-50 text-xs font-medium text-neutral-500">
             <tr>
-              <th className="px-4 py-3">Customer UUID</th>
+              <th className="px-4 py-3">Customer</th>
               <th className="px-4 py-3">Joined</th>
               <th className="px-4 py-3 text-right">Orders</th>
               <th className="px-4 py-3 text-right">Completed</th>
@@ -85,7 +91,9 @@ export function AdminCustomersPanel({
             ) : (
               customers.map((c) => (
                 <tr key={c.id} className="hover:bg-neutral-50/70">
-                  <td className="px-4 py-3 font-mono text-xs text-neutral-800">{c.id}</td>
+                  <td className="px-4 py-3 font-display text-xs font-semibold text-neutral-900">
+                    {getCustomerDisplayName(c.id, customerLabelMap)}
+                  </td>
                   <td className="px-4 py-3 text-xs text-neutral-600 whitespace-nowrap">
                     {formatISTDate(c.created_at)}
                   </td>
@@ -138,9 +146,11 @@ export function AdminCustomersPanel({
         open={Boolean(target)}
         title={target?.is_blocked ? 'Unblock Customer?' : 'Block Customer?'}
         description={
-          target?.is_blocked
-            ? `Allow customer ${target.id} to place orders again.`
-            : `Restrict customer ${target?.id} from placing new orders. Their existing order history will remain intact.`
+          target
+            ? target.is_blocked
+              ? `Allow ${getCustomerDisplayName(target.id, customerLabelMap)} to place orders again.`
+              : `Restrict ${getCustomerDisplayName(target.id, customerLabelMap)} from placing new orders. Their existing order history will remain intact.`
+            : ''
         }
         confirmLabel={target?.is_blocked ? 'Unblock Customer' : 'Block Customer'}
         tone={target?.is_blocked ? 'primary' : 'danger'}

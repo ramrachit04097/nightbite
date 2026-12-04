@@ -65,6 +65,7 @@ import {
   type StoreStatus,
 } from '../../types/database';
 import {
+  buildCustomerLabelMap,
   extractErrorMessage,
   formatReopenCountdown,
   formatReopenTime,
@@ -951,6 +952,7 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
               {section === 'orders' && (
                 <AdminOrdersPanel
                   orders={orders}
+                  customerLabelMap={buildCustomerLabelMap(customers, orders)}
                   activeTab={orderTab}
                   serverOffsetMs={serverOffsetMs}
                   onTabChange={setOrderTab}
@@ -1011,6 +1013,7 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
               {section === 'customers' && (
                 <AdminCustomersPanel
                   customers={customers}
+                  customerLabelMap={buildCustomerLabelMap(customers, orders)}
                   loading={loadingCustomers}
                   onToggleBlock={async (userId, block) => {
                     await toggleBlockCustomerAdmin(userId, block);
