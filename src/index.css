@@ -51,11 +51,11 @@
   animation: ticker-flip-in 0.36s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Store Closed -> Open Transition Animations */
+/* Store Closed <-> Open Transition Animations */
 @keyframes nb-open-card-in {
   0% {
-    opacity: 0.72;
-    transform: translateY(10px) scale(0.975);
+    opacity: 0;
+    transform: translateY(16px) scale(0.965);
   }
   100% {
     opacity: 1;
@@ -70,14 +70,14 @@
   }
   100% {
     opacity: 0;
-    transform: translateY(-22px) scale(0.95);
+    transform: translateY(-26px) scale(0.945);
   }
 }
 
 @keyframes nb-open-icon-in {
   0% {
     opacity: 0;
-    transform: scale(0.86);
+    transform: scale(0.84);
   }
   100% {
     opacity: 1;
@@ -88,11 +88,20 @@
 @keyframes nb-stagger-up {
   0% {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(12px);
   }
   100% {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes nb-overlay-fade-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
   }
 }
 
@@ -108,7 +117,7 @@
 @keyframes nb-home-card-up {
   0% {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translateY(18px);
   }
   100% {
     opacity: 1;
@@ -117,68 +126,72 @@
 }
 
 .nb-open-card-enter {
-  animation: nb-open-card-in 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: nb-open-card-in 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .nb-open-card-exit {
-  animation: nb-open-card-out 0.48s cubic-bezier(0.4, 0, 0.2, 1) both;
+  animation: nb-open-card-out 0.85s cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
 .nb-open-icon-enter {
-  animation: nb-open-icon-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: nb-open-icon-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
 }
 
 .nb-open-stagger-1 {
-  animation: nb-stagger-up 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+  animation: nb-stagger-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
 }
 
 .nb-open-stagger-2 {
-  animation: nb-stagger-up 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.19s both;
+  animation: nb-stagger-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.48s both;
 }
 
 .nb-open-stagger-3 {
-  animation: nb-stagger-up 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.29s both;
+  animation: nb-stagger-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.72s both;
 }
 
 .nb-open-stagger-4 {
-  animation: nb-stagger-up 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.38s both;
+  animation: nb-stagger-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.96s both;
+}
+
+.nb-overlay-enter {
+  animation: nb-overlay-fade-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .nb-overlay-exit {
-  animation: nb-overlay-fade-out 0.54s cubic-bezier(0.4, 0, 0.2, 1) 0.09s both;
+  animation: nb-overlay-fade-out 0.9s cubic-bezier(0.4, 0, 0.2, 1) 0.18s both;
 }
 
 .nb-home-fade-up {
-  animation: nb-stagger-up 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: nb-stagger-up 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .nb-home-delay-1 {
-  animation-delay: 0.07s;
-}
-
-.nb-home-delay-2 {
   animation-delay: 0.16s;
 }
 
+.nb-home-delay-2 {
+  animation-delay: 0.32s;
+}
+
 .nb-home-delay-3 {
-  animation-delay: 0.24s;
+  animation-delay: 0.48s;
 }
 
 .nb-home-card-in {
-  animation: nb-home-card-up 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: nb-home-card-up 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.nb-card-stagger-0 { animation-delay: 0.1s; }
-.nb-card-stagger-1 { animation-delay: 0.14s; }
-.nb-card-stagger-2 { animation-delay: 0.18s; }
-.nb-card-stagger-3 { animation-delay: 0.22s; }
-.nb-card-stagger-4 { animation-delay: 0.26s; }
-.nb-card-stagger-5 { animation-delay: 0.3s; }
-.nb-card-stagger-6 { animation-delay: 0.34s; }
-.nb-card-stagger-7 { animation-delay: 0.38s; }
-.nb-card-stagger-8 { animation-delay: 0.42s; }
-.nb-card-stagger-9 { animation-delay: 0.46s; }
-.nb-card-stagger-10 { animation-delay: 0.5s; }
+.nb-card-stagger-0 { animation-delay: 0.24s; }
+.nb-card-stagger-1 { animation-delay: 0.31s; }
+.nb-card-stagger-2 { animation-delay: 0.38s; }
+.nb-card-stagger-3 { animation-delay: 0.45s; }
+.nb-card-stagger-4 { animation-delay: 0.52s; }
+.nb-card-stagger-5 { animation-delay: 0.59s; }
+.nb-card-stagger-6 { animation-delay: 0.66s; }
+.nb-card-stagger-7 { animation-delay: 0.73s; }
+.nb-card-stagger-8 { animation-delay: 0.8s; }
+.nb-card-stagger-9 { animation-delay: 0.87s; }
+.nb-card-stagger-10 { animation-delay: 0.94s; }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-ticker-flip,
@@ -188,6 +201,7 @@
   .nb-open-stagger-2,
   .nb-open-stagger-3,
   .nb-open-stagger-4,
+  .nb-overlay-enter,
   .nb-home-fade-up,
   .nb-home-card-in {
     animation: none !important;
@@ -197,7 +211,7 @@
   .nb-overlay-exit {
     animation: none !important;
     opacity: 0;
-    transition: opacity 0.25s ease;
+    transition: opacity 0.35s ease;
   }
 }
 

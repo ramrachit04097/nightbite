@@ -52,7 +52,12 @@ import { CustomerMarketplace } from './components/customer/CustomerMarketplace';
 import { CustomerOrders } from './components/customer/CustomerOrders';
 import { GuestWelcomeScreen } from './components/customer/GuestWelcomeScreen';
 import { PickupConfirmedModal } from './components/customer/PickupConfirmedModal';
-import { StoreClosedView, type StoreOpeningPhase } from './components/customer/StoreClosedView';
+import { StoreClosedView } from './components/customer/StoreClosedView';
+import {
+  StoreTransitionOverlay,
+  type StoreTransitionMode,
+  type StoreTransitionPhase,
+} from './components/customer/StoreTransitionOverlay';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
 type AppRoute = 'customer' | 'admin-login' | 'admin-dashboard';
@@ -122,24 +127,32 @@ export default function App() {
   const selectedStoreRef = useRef<StoreId>(selectedStore);
   selectedStoreRef.current = selectedStore;
 
-  const [openingPhase, setOpeningPhase] = useState<StoreOpeningPhase>('closed');
-  const [openingStoreId, setOpeningStoreId] = useState<StoreId | null>(null);
+  const [transitionMode, setTransitionMode] = useState<StoreTransitionMode>('opening');
+  const [transitionPhase, setTransitionPhase] = useState<StoreTransitionPhase>('idle');
+  const [transitionStoreId, setTransitionStoreId] = useState<StoreId | null>(null);
   const [homeRevealState, setHomeRevealState] = useState<'idle' | 'hidden' | 'revealing'>('idle');
-  const wasClosedStoreRef = useRef<StoreId | null>(null);
+  const [closedRevealState, setClosedRevealState] = useState<'idle' | 'hidden' | 'revealing'>('idle');
+  const [closingUnderneathReady, setClosingUnderneathReady] = useState(false);
+
+  const prevObservedOpenRef = useRef<{ storeId: StoreId; isOpen: boolean } | null>(null);
+  const storeStatusPendingRef = useRef(false);
   const triggeredReopenKeysRef = useRef<Set<string>>(new Set());
+  const triggeredCloseKeysRef = useRef<Set<string>>(new Set());
   const transitionTimersRef = useRef<number[]>([]);
 
-  const clearOpeningTransition = useCallback(() => {
+  const clearStoreTransition = useCallback(() => {
     for (const timer of transitionTimersRef.current) {
       window.clearTimeout(timer);
     }
     transitionTimersRef.current = [];
-    setOpeningPhase('closed');
-    setOpeningStoreId(null);
+    setTransitionPhase('idle');
+    setTransitionStoreId(null);
     setHomeRevealState('idle');
+    setClosedRevealState('idle');
+    setClosingUnderneathReady(false);
   }, []);
 
-  useEffect(() => () => clearOpeningTransition(), [clearOpeningTransition]);
+  useEffect(() => () => clearStoreTransition(), [clearStoreTransition]);
 
   const isAdminSession = adminStore !== null;
 
@@ -202,6 +215,7 @@ export default function App() {
       setQueueInfoMap(queueData);
       setCartQuantities(cartData.quantities);
       setComboOptInIds(cartData.comboOptIns);
+      storeStatusPendingRef.current = false;
       setStoreStatus(nextStoreStatus);
     } catch {
       // Handled gracefully; realtime and retries keep data synced
@@ -329,8 +343,9 @@ export default function App() {
     (nextStore: StoreId) => {
       if (nextStore === selectedStoreRef.current) return;
       selectedStoreRef.current = nextStore;
-      wasClosedStoreRef.current = null;
-      clearOpeningTransition();
+      storeStatusPendingRef.current = supabaseReady;
+      prevObservedOpenRef.current = null;
+      clearStoreTransition();
       setSelectedStore(nextStore);
       setGuestError(null);
       setSearchQuery('');
@@ -361,10 +376,15 @@ export default function App() {
       void fetchStoreStatus(nextStore)
         .then((nextStatus) => {
           if (selectedStoreRef.current === nextStore) {
+            storeStatusPendingRef.current = false;
             setStoreStatus(nextStatus);
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (selectedStoreRef.current === nextStore) {
+            storeStatusPendingRef.current = false;
+          }
+        });
 
       if (customerUserId) {
         void ensureCustomerProfile(nextStore)
@@ -372,7 +392,7 @@ export default function App() {
           .catch(() => loadCustomerData(customerUserId, nextStore));
       }
     },
-    [customerUserId, loadCustomerData, supabaseReady, clearOpeningTransition],
+    [customerUserId, loadCustomerData, supabaseReady, clearStoreTransition],
   );
 
   const checkAndInitSession = useCallback(async () => {
@@ -873,23 +893,43 @@ export default function App() {
       : NaN;
   const reopenKeyForStatus =
     !Number.isNaN(reopenAtMs) && storeStatus.reopen_at
-      ? `${selectedStore}::${storeStatus.reopen_at}`
+      ? `${selectedStore}::open::${storeStatus.reopen_at}`
       : null;
   const isTriggeredPastReopen = Boolean(
     reopenKeyForStatus &&
       reopenAtMs <= storeClockMs + 5000 &&
       triggeredReopenKeysRef.current.has(reopenKeyForStatus),
   );
-  const storeIsOpenNow = rawStoreIsOpenNow || isTriggeredPastReopen;
+
+  const closeAtMs =
+    storeStatus.is_open && storeStatus.close_at
+      ? new Date(storeStatus.close_at).getTime()
+      : NaN;
+  const closeKeyForStatus =
+    !Number.isNaN(closeAtMs) && storeStatus.close_at
+      ? `${selectedStore}::close::${storeStatus.close_at}`
+      : null;
+  const isTriggeredPastClose = Boolean(
+    closeKeyForStatus &&
+      closeAtMs <= storeClockMs + 5000 &&
+      triggeredCloseKeysRef.current.has(closeKeyForStatus),
+  );
+
+  const storeIsOpenNow =
+    (rawStoreIsOpenNow || isTriggeredPastReopen) && !isTriggeredPastClose;
   const isCustomerRoute = route === 'customer' && Boolean(customerUserId);
 
-  // Detect CLOSED -> OPEN transition and run smooth opening sequence once per opening event
+  // Detect CLOSED <-> OPEN transitions and run smooth, unhurried opening/closing sequences once per event
   useEffect(() => {
     if (booting || !isCustomerRoute) {
-      wasClosedStoreRef.current = null;
-      if (!isCustomerRoute && openingPhase !== 'closed') {
-        clearOpeningTransition();
+      prevObservedOpenRef.current = null;
+      if (!isCustomerRoute && transitionPhase !== 'idle') {
+        clearStoreTransition();
       }
+      return;
+    }
+
+    if (storeStatusPendingRef.current) {
       return;
     }
 
@@ -897,81 +937,147 @@ export default function App() {
       return;
     }
 
-    if (!storeIsOpenNow) {
-      triggeredReopenKeysRef.current.delete(`${selectedStore}::manual`);
-      if (reopenKeyForStatus && reopenAtMs > storeClockMs + 5000) {
-        triggeredReopenKeysRef.current.delete(reopenKeyForStatus);
-      }
-      if (openingPhase === 'closed' && activeTab !== 'orders') {
-        wasClosedStoreRef.current = selectedStore;
-      }
+    const prev = prevObservedOpenRef.current;
+    if (!prev || prev.storeId !== selectedStore) {
+      prevObservedOpenRef.current = { storeId: selectedStore, isOpen: storeIsOpenNow };
       return;
     }
 
-    if (wasClosedStoreRef.current !== selectedStore || openingPhase !== 'closed') {
+    if (prev.isOpen === storeIsOpenNow) {
       return;
     }
 
-    wasClosedStoreRef.current = null;
-
-    if (activeTab === 'orders') {
-      return;
-    }
-
-    const eventKey =
-      reopenKeyForStatus ?? `${selectedStore}::${storeStatus.updated_at ?? 'manual'}`;
-
-    if (triggeredReopenKeysRef.current.has(eventKey)) {
-      return;
-    }
-    triggeredReopenKeysRef.current.add(eventKey);
-
-    if (activeTab !== 'home') {
-      setActiveTab('home');
-    }
-
-    if (customerUserId) {
-      void refreshProducts(selectedStore);
-    }
+    prevObservedOpenRef.current = { storeId: selectedStore, isOpen: storeIsOpenNow };
 
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    setOpeningStoreId(selectedStore);
-    setOpeningPhase('entering');
-    setHomeRevealState('hidden');
+    if (storeIsOpenNow) {
+      // CLOSED -> OPEN
+      triggeredCloseKeysRef.current.delete(`${selectedStore}::close::manual`);
+      if (closeKeyForStatus && closeAtMs > storeClockMs + 5000) {
+        triggeredCloseKeysRef.current.delete(closeKeyForStatus);
+      }
 
-    const enterDuration = prefersReducedMotion ? 750 : 1500;
-    const totalDuration = prefersReducedMotion ? 1050 : 2650;
+      if (activeTab === 'orders') {
+        return;
+      }
 
-    const exitTimer = window.setTimeout(() => {
-      setOpeningPhase('exiting');
-      setHomeRevealState('revealing');
-    }, enterDuration);
+      const eventKey =
+        reopenKeyForStatus ??
+        `${selectedStore}::open::${storeStatus.updated_at ?? 'manual'}`;
 
-    const doneTimer = window.setTimeout(() => {
-      setOpeningPhase('closed');
-      setOpeningStoreId(null);
+      if (triggeredReopenKeysRef.current.has(eventKey)) {
+        return;
+      }
+      triggeredReopenKeysRef.current.add(eventKey);
+
+      clearStoreTransition();
+
+      if (activeTab !== 'home') {
+        setActiveTab('home');
+      }
+
+      if (customerUserId) {
+        void refreshProducts(selectedStore);
+      }
+
+      setTransitionMode('opening');
+      setTransitionStoreId(selectedStore);
+      setTransitionPhase('entering');
+      setHomeRevealState('hidden');
+      setClosedRevealState('idle');
+      setClosingUnderneathReady(false);
+
+      const enterDuration = prefersReducedMotion ? 1800 : 3200;
+      const totalDuration = prefersReducedMotion ? 2200 : 5050;
+
+      const exitTimer = window.setTimeout(() => {
+        setTransitionPhase('exiting');
+        setHomeRevealState('revealing');
+      }, enterDuration);
+
+      const doneTimer = window.setTimeout(() => {
+        setTransitionPhase('idle');
+        setTransitionStoreId(null);
+        setHomeRevealState('idle');
+        transitionTimersRef.current = [];
+      }, totalDuration);
+
+      transitionTimersRef.current = [exitTimer, doneTimer];
+    } else {
+      // OPEN -> CLOSED
+      triggeredReopenKeysRef.current.delete(`${selectedStore}::open::manual`);
+      if (reopenKeyForStatus && reopenAtMs > storeClockMs + 5000) {
+        triggeredReopenKeysRef.current.delete(reopenKeyForStatus);
+      }
+
+      if (activeTab === 'orders') {
+        return;
+      }
+
+      const eventKey =
+        closeKeyForStatus ??
+        `${selectedStore}::close::${storeStatus.updated_at ?? 'manual'}`;
+
+      if (triggeredCloseKeysRef.current.has(eventKey)) {
+        return;
+      }
+      triggeredCloseKeysRef.current.add(eventKey);
+
+      clearStoreTransition();
+
+      setTransitionMode('closing');
+      setTransitionStoreId(selectedStore);
+      setTransitionPhase('entering');
+      setClosingUnderneathReady(false);
+      setClosedRevealState('hidden');
       setHomeRevealState('idle');
-      transitionTimersRef.current = [];
-    }, totalDuration);
 
-    transitionTimersRef.current = [exitTimer, doneTimer];
+      const swapDelay = prefersReducedMotion ? 250 : 650;
+      const enterDuration = prefersReducedMotion ? 1800 : 3200;
+      const totalDuration = prefersReducedMotion ? 2200 : 4850;
+
+      const swapTimer = window.setTimeout(() => {
+        setClosingUnderneathReady(true);
+        setActiveTab((prevTab) => (prevTab === 'cart' ? 'home' : prevTab));
+      }, swapDelay);
+
+      const exitTimer = window.setTimeout(() => {
+        setTransitionPhase('exiting');
+        setClosedRevealState('revealing');
+      }, enterDuration);
+
+      const doneTimer = window.setTimeout(() => {
+        setTransitionPhase('idle');
+        setTransitionStoreId(null);
+        setClosedRevealState('idle');
+        setClosingUnderneathReady(false);
+        transitionTimersRef.current = [];
+      }, totalDuration);
+
+      transitionTimersRef.current = [swapTimer, exitTimer, doneTimer];
+    }
   }, [
     booting,
     isCustomerRoute,
     storeStatus.store_id,
     storeStatus.reopen_at,
+    storeStatus.close_at,
     storeStatus.updated_at,
+    reopenAtMs,
     reopenKeyForStatus,
+    closeAtMs,
+    closeKeyForStatus,
+    storeClockMs,
     selectedStore,
     storeIsOpenNow,
     activeTab,
-    openingPhase,
+    transitionPhase,
     customerUserId,
     refreshProducts,
-    clearOpeningTransition,
+    clearStoreTransition,
   ]);
 
   if (booting) {
@@ -1050,16 +1156,21 @@ export default function App() {
     />
   ) : null;
 
-  const showOpeningTransition =
-    openingPhase !== 'closed' &&
-    openingStoreId === selectedStore &&
+  const showTransitionOverlay =
+    transitionPhase !== 'idle' &&
+    transitionStoreId === selectedStore &&
     activeTab !== 'orders';
-  const isClosedScreenOnly =
-    !storeIsOpenNow && activeTab !== 'orders' && !showOpeningTransition;
+
+  const showClosedUnderneath =
+    activeTab !== 'orders' &&
+    ((!storeIsOpenNow && !showTransitionOverlay) ||
+      (showTransitionOverlay && transitionMode === 'closing' && closingUnderneathReady));
+
+  const showOpenViews = activeTab !== 'orders' && !showClosedUnderneath;
 
   return (
     <>
-      {!isClosedScreenOnly && activeTab === 'home' && (
+      {showOpenViews && activeTab === 'home' && (
         <CustomerMarketplace
           selectedStore={selectedStore}
           onSelectStore={handleSelectStore}
@@ -1087,11 +1198,15 @@ export default function App() {
             setCartInitialStep('checkout');
             setActiveTab('cart');
           }}
-          revealState={showOpeningTransition ? homeRevealState : 'idle'}
+          revealState={
+            showTransitionOverlay && transitionMode === 'opening'
+              ? homeRevealState
+              : 'idle'
+          }
         />
       )}
 
-      {!isClosedScreenOnly && activeTab === 'cart' && (
+      {showOpenViews && activeTab === 'cart' && (
         <CartAndCheckout
           selectedStore={selectedStore}
           initialStep={cartInitialStep}
@@ -1127,7 +1242,7 @@ export default function App() {
         />
       )}
 
-      {(isClosedScreenOnly || showOpeningTransition) && (
+      {showClosedUnderneath && (
         <StoreClosedView
           selectedStore={selectedStore}
           onSelectStore={handleSelectStore}
@@ -1136,13 +1251,30 @@ export default function App() {
           reopenAt={storeStatus.reopen_at}
           hasActiveOrder={hasActiveOrder}
           onViewOrders={() => {
-            clearOpeningTransition();
+            clearStoreTransition();
             setActiveTab('orders');
           }}
-          openingPhase={showOpeningTransition ? openingPhase : 'closed'}
+          revealState={
+            showTransitionOverlay && transitionMode === 'closing'
+              ? closedRevealState
+              : 'idle'
+          }
           serverOffsetMs={serverOffsetMs}
         />
       )}
+
+      {transitionPhase !== 'idle' &&
+        transitionStoreId === selectedStore &&
+        activeTab !== 'orders' && (
+          <StoreTransitionOverlay
+            mode={transitionMode}
+            phase={transitionPhase}
+            selectedStore={selectedStore}
+            onSelectStore={handleSelectStore}
+            reopenAt={storeStatus.reopen_at}
+            serverOffsetMs={serverOffsetMs}
+          />
+        )}
 
       <BottomNav
         activeTab={activeTab}
@@ -1150,8 +1282,8 @@ export default function App() {
         hasActiveOrder={hasActiveOrder}
         onSelectTab={(tab) => {
           if (tab === 'cart') setCartInitialStep('cart');
-          if (tab === 'orders' && openingPhase !== 'closed') {
-            clearOpeningTransition();
+          if (tab === 'orders' && transitionPhase !== 'idle') {
+            clearStoreTransition();
           }
           setActiveTab(tab);
         }}
