@@ -48,6 +48,7 @@ interface CustomerMarketplaceProps {
   onAddComboItem: (product: Product) => void;
   onOpenCart?: () => void;
   onOpenCheckout: () => void;
+  revealState?: 'idle' | 'hidden' | 'revealing';
 }
 
 const MAX_PER_PRODUCT = 5;
@@ -69,8 +70,8 @@ export function CustomerMarketplace({
   onIncrementItem,
   onDecrementItem,
   onAddComboItem,
-  onOpenCart,
   onOpenCheckout,
+  revealState = 'idle',
 }: CustomerMarketplaceProps) {
   const activeStore = getStoreConfig(selectedStore);
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -150,6 +151,19 @@ export function CustomerMarketplace({
   const activeNoticeIndex = notices.length > 0 ? noticeIndex % notices.length : 0;
   const activeNotice = notices[activeNoticeIndex] ?? null;
 
+  const isRevealHidden = revealState === 'hidden';
+  const isRevealing = revealState === 'revealing';
+  const topRevealClass = isRevealHidden
+    ? 'opacity-0'
+    : isRevealing
+      ? 'nb-home-fade-up'
+      : '';
+  const headingRevealClass = isRevealHidden
+    ? 'opacity-0'
+    : isRevealing
+      ? 'nb-home-fade-up nb-home-delay-1'
+      : '';
+
   return (
     <div className={`min-h-screen bg-white ${totalCartItems > 0 ? 'pb-36' : 'pb-20'}`}>
       {/* Clean Sticky Top Header with NightBite Logo & Closing Timer */}
@@ -157,16 +171,18 @@ export function CustomerMarketplace({
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4">
           <div className="flex items-center gap-2 min-w-0">
             <NightBiteLogo size="sm" />
-            <StoreClosingBadge
-              storeStatus={storeStatus}
-              serverOffsetMs={serverOffsetMs}
-            />
+            <div className={topRevealClass}>
+              <StoreClosingBadge
+                storeStatus={storeStatus}
+                serverOffsetMs={serverOffsetMs}
+              />
+            </div>
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-3">
-        <div className="mb-3 space-y-2.5">
+        <div className={`mb-3 space-y-2.5 ${topRevealClass}`}>
           <div className="flex items-center justify-between gap-2.5">
             <StoreSelector
               compact
@@ -222,7 +238,7 @@ export function CustomerMarketplace({
 
         {/* Product Section */}
         <section className="mt-3" aria-labelledby="snacks-heading">
-          <div className="mb-3 flex items-center justify-between gap-2">
+          <div className={`mb-3 flex items-center justify-between gap-2 ${headingRevealClass}`}>
             <h1 id="snacks-heading" className="font-display text-base font-bold text-neutral-900">
               Snacks &amp; More
             </h1>
@@ -307,7 +323,7 @@ export function CustomerMarketplace({
             <div className="space-y-6">
               {availableProducts.length > 0 && (
                 <div className="grid grid-cols-2 items-start gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 sm:gap-4">
-                  {availableProducts.map((product) => {
+                  {availableProducts.map((product, index) => {
                     const available = getAvailableStock(product.total_stock, product.reserved_stock);
                     const qty = cartQuantities[product.id] ?? 0;
                     const maxAllowed = Math.min(MAX_PER_PRODUCT, available);
@@ -317,11 +333,16 @@ export function CustomerMarketplace({
                       qty > 0 && !cartEntry?.isComboApplied
                         ? (comboEval.offersByQualifyingProductId[product.id] ?? [])
                         : [];
+                    const cardRevealClass = isRevealHidden
+                      ? 'opacity-0'
+                      : isRevealing
+                        ? `nb-home-card-in nb-card-stagger-${Math.min(index, 10)}`
+                        : '';
 
                     return (
                       <article
                         key={product.id}
-                        className="flex flex-col justify-between rounded-lg border border-neutral-200 bg-white p-2.5 shadow-xs"
+                        className={`flex flex-col justify-between rounded-lg border border-neutral-200 bg-white p-2.5 shadow-xs ${cardRevealClass}`}
                       >
                         <div>
                           <div className="relative overflow-hidden rounded-md bg-neutral-50 border border-neutral-100">
@@ -410,7 +431,15 @@ export function CustomerMarketplace({
               {soldOutProducts.length > 0 && (
                 <div className="space-y-2.5">
                   {availableProducts.length > 0 && (
-                    <div className="flex items-center gap-3 pt-1">
+                    <div
+                      className={`flex items-center gap-3 pt-1 ${
+                        isRevealHidden
+                          ? 'opacity-0'
+                          : isRevealing
+                            ? 'nb-home-fade-up nb-home-delay-2'
+                            : ''
+                      }`}
+                    >
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
                         Sold Out ({soldOutProducts.length})
                       </span>
@@ -418,10 +447,16 @@ export function CustomerMarketplace({
                     </div>
                   )}
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 sm:gap-4">
-                    {soldOutProducts.map((product) => (
+                    {soldOutProducts.map((product, index) => {
+                      const soldCardRevealClass = isRevealHidden
+                        ? 'opacity-0'
+                        : isRevealing
+                          ? `nb-home-card-in nb-card-stagger-${Math.min(availableProducts.length + index, 10)}`
+                          : '';
+                      return (
                       <article
                         key={product.id}
-                        className="flex flex-col justify-between rounded-lg border border-neutral-200 bg-neutral-50/60 p-2.5"
+                        className={`flex flex-col justify-between rounded-lg border border-neutral-200 bg-neutral-50/60 p-2.5 ${soldCardRevealClass}`}
                       >
                         <div>
                           <div className="relative overflow-hidden rounded-md bg-neutral-50 border border-neutral-100">
@@ -457,7 +492,8 @@ export function CustomerMarketplace({
                           </button>
                         </div>
                       </article>
-                    ))}
+                    );
+                    })}
                   </div>
                 </div>
               )}
@@ -466,13 +502,29 @@ export function CustomerMarketplace({
         </section>
 
         {/* Clean Footer */}
-        <footer className="mt-8 border-t border-neutral-100 py-4 text-center text-xs text-neutral-400">
+        <footer
+          className={`mt-8 border-t border-neutral-100 py-4 text-center text-xs text-neutral-400 ${
+            isRevealHidden
+              ? 'opacity-0'
+              : isRevealing
+                ? 'nb-home-fade-up nb-home-delay-3'
+                : ''
+          }`}
+        >
           NightBite · Self pickup at the designated room
         </footer>
       </main>
 
       {totalCartItems > 0 && (
-        <div className="fixed bottom-14 left-0 right-0 z-30 border-t border-neutral-200 bg-white/95 backdrop-blur-xs px-4 py-2.5 shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
+        <div
+          className={`fixed bottom-14 left-0 right-0 z-30 border-t border-neutral-200 bg-white/95 backdrop-blur-xs px-4 py-2.5 shadow-[0_-4px_12px_rgba(0,0,0,0.04)] ${
+            isRevealHidden
+              ? 'opacity-0'
+              : isRevealing
+                ? 'nb-home-fade-up nb-home-delay-2'
+                : ''
+          }`}
+        >
           <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-medium text-neutral-700 truncate">
