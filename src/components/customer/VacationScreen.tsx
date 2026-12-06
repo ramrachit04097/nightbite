@@ -94,7 +94,6 @@ export function VacationScreen({
 
   const [productName, setProductName] = useState('');
   const [category, setCategory] = useState('');
-  const [additionalDetails, setAdditionalDetails] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [lastSubmitted, setLastSubmitted] = useState<ProductSuggestion | null>(null);
@@ -133,7 +132,7 @@ export function VacationScreen({
 
     const cleanName = sanitizeSuggestionInput(productName, 100).replace(/\s+/g, ' ');
     if (!cleanName) {
-      setSubmitError('Please enter a snack or product name before sending.');
+      setSubmitError('Please enter a snack name before sending.');
       return;
     }
 
@@ -146,7 +145,7 @@ export function VacationScreen({
         product_name: cleanName,
         normalized_name: cleanName.toLowerCase(),
         category: category || null,
-        additional_details: sanitizeSuggestionInput(additionalDetails, 300) || null,
+        additional_details: null,
         status: 'NEW',
         created_at: nowIso,
         updated_at: nowIso,
@@ -155,7 +154,6 @@ export function VacationScreen({
       setMySuggestions((prev) => [simulated, ...prev]);
       setProductName('');
       setCategory('');
-      setAdditionalDetails('');
       return;
     }
 
@@ -164,12 +162,11 @@ export function VacationScreen({
       const created = await submitProductSuggestion(selectedStore, {
         productName: cleanName,
         category: category || null,
-        additionalDetails: additionalDetails || null,
+        additionalDetails: null,
       });
       setLastSubmitted(created);
       setProductName('');
       setCategory('');
-      setAdditionalDetails('');
       setMySuggestions((prev) => [created, ...prev.filter((item) => item.id !== created.id)]);
     } catch (err) {
       setSubmitError(extractErrorMessage(err, 'Could not send your suggestion. Please try again.'));
@@ -552,21 +549,13 @@ export function VacationScreen({
           aria-labelledby="suggestion-box-title"
           className="vac-enter-suggestions rounded-2xl border border-emerald-300/25 bg-gradient-to-b from-[#0B2C21]/95 to-[#072018]/95 p-5 shadow-2xl backdrop-blur-md sm:p-6"
         >
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2
-                id="suggestion-box-title"
-                className="font-display text-base font-extrabold tracking-wide text-[#FAF7EE] sm:text-lg"
-              >
-                💌 HELP US PLAN THE NEXT MENU!
-              </h2>
-              <p className="mt-1 text-xs leading-relaxed text-emerald-100/80">
-                Suggest snacks, chocolates, noodles, or cold drinks you&apos;d love to see in {activeStore.name} when we return.
-              </p>
-            </div>
-            <span className="hidden sm:inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-300/30 bg-amber-300/15 text-amber-200">
-              <Sparkles className="h-4 w-4" aria-hidden="true" />
-            </span>
+          <div>
+            <h2
+              id="suggestion-box-title"
+              className="font-display text-base font-extrabold tracking-wide text-[#FAF7EE] sm:text-lg"
+            >
+              💌 HELP US PLAN THE NEXT MENU!
+            </h2>
           </div>
 
           {lastSubmitted ? (
@@ -591,7 +580,7 @@ export function VacationScreen({
                 className="mt-4 inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-emerald-300/35 bg-[#0D3829] px-4 text-xs font-semibold text-[#FAF7EE] transition-all hover:bg-[#124936] active:scale-[0.98]"
               >
                 <Sparkles className="h-3.5 w-3.5 text-amber-200" aria-hidden="true" />
-                <span>Suggest Another Product</span>
+                <span>Suggest Another Snack</span>
               </button>
             </div>
           ) : (
@@ -607,17 +596,12 @@ export function VacationScreen({
               )}
 
               <div>
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="suggestion-product-name"
-                    className="block text-xs font-semibold text-emerald-100"
-                  >
-                    Product Name <span className="text-amber-300">*</span>
-                  </label>
-                  <span className="text-[10px] text-emerald-200/60 tabular-nums">
-                    {productName.trim().length}/100
-                  </span>
-                </div>
+                <label
+                  htmlFor="suggestion-product-name"
+                  className="block text-xs font-semibold text-emerald-100"
+                >
+                  Snack Name <span className="text-amber-300">*</span>
+                </label>
                 <input
                   id="suggestion-product-name"
                   type="text"
@@ -630,51 +614,26 @@ export function VacationScreen({
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="suggestion-category"
-                    className="block text-xs font-semibold text-emerald-100"
-                  >
-                    Category <span className="font-normal text-emerald-200/60">(Optional)</span>
-                  </label>
-                  <select
-                    id="suggestion-category"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="mt-1.5 h-11 w-full rounded-xl border border-emerald-300/25 bg-[#051811] px-3 text-sm text-[#FAF7EE] transition-all focus:border-[#9BE15D] focus:outline-none focus:ring-2 focus:ring-[#9BE15D]/25"
-                  >
-                    <option value="">Select category (optional)</option>
-                    {SUGGESTION_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between">
-                    <label
-                      htmlFor="suggestion-details"
-                      className="block text-xs font-semibold text-emerald-100"
-                    >
-                      Additional Details <span className="font-normal text-emerald-200/60">(Optional)</span>
-                    </label>
-                    <span className="text-[10px] text-emerald-200/60 tabular-nums">
-                      {additionalDetails.trim().length}/300
-                    </span>
-                  </div>
-                  <input
-                    id="suggestion-details"
-                    type="text"
-                    maxLength={300}
-                    value={additionalDetails}
-                    onChange={(e) => setAdditionalDetails(e.target.value)}
-                    placeholder="Any particular flavour, size or variant?"
-                    className="mt-1.5 h-11 w-full rounded-xl border border-emerald-300/25 bg-[#051811] px-3.5 text-sm text-[#FAF7EE] placeholder:text-emerald-200/40 transition-all focus:border-[#9BE15D] focus:outline-none focus:ring-2 focus:ring-[#9BE15D]/25"
-                  />
-                </div>
+              <div>
+                <label
+                  htmlFor="suggestion-category"
+                  className="block text-xs font-semibold text-emerald-100"
+                >
+                  Category <span className="font-normal text-emerald-200/60">(Optional)</span>
+                </label>
+                <select
+                  id="suggestion-category"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="mt-1.5 h-11 w-full rounded-xl border border-emerald-300/25 bg-[#051811] px-3 text-sm text-[#FAF7EE] transition-all focus:border-[#9BE15D] focus:outline-none focus:ring-2 focus:ring-[#9BE15D]/25"
+                >
+                  <option value="">Select category (optional)</option>
+                  {SUGGESTION_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <button
