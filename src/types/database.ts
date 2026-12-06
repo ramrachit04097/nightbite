@@ -204,7 +204,52 @@ export interface StoreStatus {
   close_at?: string | null;
   alert_message?: string;
   alert_messages?: string[];
+  vacation_mode_enabled?: boolean;
+  vacation_message?: string;
+  expected_return_date?: string | null;
   updated_at?: string;
+}
+
+export type SuggestionStatus =
+  | 'NEW'
+  | 'REVIEWED'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'ADDED_TO_INVENTORY';
+
+export const SUGGESTION_CATEGORIES = [
+  'Chips',
+  'Biscuits',
+  'Chocolates',
+  'Cold Drinks',
+  'Instant Noodles',
+  'Other',
+] as const;
+
+export type SuggestionCategory = (typeof SUGGESTION_CATEGORIES)[number];
+
+export interface ProductSuggestion {
+  id: string;
+  store_id: StoreId;
+  user_id: string;
+  customer_label?: string | null;
+  product_name: string;
+  normalized_name: string;
+  category: SuggestionCategory | string | null;
+  additional_details: string | null;
+  status: SuggestionStatus;
+  created_at: string;
+  updated_at: string;
+  reviewed_by?: string | null;
+}
+
+export interface GroupedSuggestionDemand {
+  normalized_name: string;
+  display_name: string;
+  request_count: number;
+  latest_created_at: string;
+  categories: string[];
+  statuses: Record<SuggestionStatus, number>;
 }
 
 export interface CartItem {
@@ -252,4 +297,5 @@ export interface BulkPriceAdjustmentResult {
     adjustment_amount: number;
   }[];
 }
+
 

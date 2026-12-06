@@ -35,6 +35,7 @@ import {
   getAvailableStock,
   getISTDateString,
   isStoreCurrentlyOpen,
+  isStoreOnVacation,
 } from './utils/format';
 import { isComboConfigured } from './utils/combo';
 import {
@@ -58,6 +59,7 @@ import {
   type StoreTransitionMode,
   type StoreTransitionPhase,
 } from './components/customer/StoreTransitionOverlay';
+import { VacationScreen } from './components/customer/VacationScreen';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
 type AppRoute = 'customer' | 'admin-login' | 'admin-dashboard';
@@ -134,7 +136,11 @@ export default function App() {
   const [closedRevealState, setClosedRevealState] = useState<'idle' | 'hidden' | 'revealing'>('idle');
   const [closingUnderneathReady, setClosingUnderneathReady] = useState(false);
 
-  const prevObservedOpenRef = useRef<{ storeId: StoreId; isOpen: boolean } | null>(null);
+  const prevObservedOpenRef = useRef<{
+    storeId: StoreId;
+    isOpen: boolean;
+    onVacation: boolean;
+  } | null>(null);
   const storeStatusPendingRef = useRef(false);
   const triggeredReopenKeysRef = useRef<Set<string>>(new Set());
   const triggeredCloseKeysRef = useRef<Set<string>>(new Set());
@@ -508,6 +514,17 @@ export default function App() {
           syncStoreStatus();
         },
       )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'store_settings',
+        },
+        () => {
+          syncStoreStatus();
+        },
+      )
       .subscribe();
 
     const storePoll = window.setInterval(() => {
@@ -725,6 +742,7 @@ export default function App() {
   };
 
   const handleIncrementCart = (product: Product) => {
+    if (isStoreOnVacation(storeStatus)) return;
     const activeStoreId = selectedStore;
     const available = getAvailableStock(product.total_stock, product.reserved_stock);
     const maxAllowed = Math.min(5, available);
@@ -740,6 +758,7 @@ export default function App() {
   };
 
   const handleDecrementCart = (productId: string) => {
+    if (isStoreOnVacation(storeStatus)) return;
     const activeStoreId = selectedStore;
     const current = cartQuantities[productId] ?? 0;
     const nextQty = Math.max(0, current - 1);
@@ -769,6 +788,7 @@ export default function App() {
   };
 
   const handleAddComboItem = (product: Product) => {
+    if (isStoreOnVacation(storeStatus)) return;
     if (!isComboConfigured(product)) return;
     const activeStoreId = selectedStore;
     const available = getAvailableStock(product.total_stock, product.reserved_stock);
@@ -886,6 +906,7 @@ export default function App() {
     }
   }, [booting, route, isAdminSession]);
 
+  const storeOnVacation = isStoreOnVacation(storeStatus);
   const rawStoreIsOpenNow = isStoreCurrentlyOpen(storeStatus, storeClockMs);
   const reopenAtMs =
     !storeStatus.is_open && storeStatus.reopen_at
@@ -896,7 +917,8 @@ export default function App() {
       ? `${selectedStore}::open::${storeStatus.reopen_at}`
       : null;
   const isTriggeredPastReopen = Boolean(
-    reopenKeyForStatus &&
+    !storeOnVacation &&
+      reopenKeyForStatus &&
       reopenAtMs <= storeClockMs + 5000 &&
       triggeredReopenKeysRef.current.has(reopenKeyForStatus),
   );
@@ -910,13 +932,14 @@ export default function App() {
       ? `${selectedStore}::close::${storeStatus.close_at}`
       : null;
   const isTriggeredPastClose = Boolean(
-    closeKeyForStatus &&
+    !storeOnVacation &&
+      closeKeyForStatus &&
       closeAtMs <= storeClockMs + 5000 &&
       triggeredCloseKeysRef.current.has(closeKeyForStatus),
   );
 
   const storeIsOpenNow =
-    (rawStoreIsOpenNow || isTriggeredPastReopen) && !isTriggeredPastClose;
+    !storeOnVacation && (rawStoreIsOpenNow || isTriggeredPastReopen) && !isTriggeredPastClose;
   const isCustomerRoute = route === 'customer' && Boolean(customerUserId);
 
   // Detect CLOSED <-> OPEN transitions and run smooth, unhurried opening/closing sequences once per event
@@ -939,7 +962,27 @@ export default function App() {
 
     const prev = prevObservedOpenRef.current;
     if (!prev || prev.storeId !== selectedStore) {
-      prevObservedOpenRef.current = { storeId: selectedStore, isOpen: storeIsOpenNow };
+      prevObservedOpenRef.current = {
+        storeId: selectedStore,
+        isOpen: storeIsOpenNow,
+        onVacation: storeOnVacation,
+      };
+      return;
+    }
+
+    // Vacation Mode switches directly to/from VacationScreen without triggering closed-screen overlay animations
+    if (storeOnVacation || prev.onVacation !== storeOnVacation) {
+      prevObservedOpenRef.current = {
+        storeId: selectedStore,
+        isOpen: storeIsOpenNow,
+        onVacation: storeOnVacation,
+      };
+      if (transitionPhase !== 'idle') {
+        clearStoreTransition();
+      }
+      if (!storeOnVacation && storeIsOpenNow && customerUserId) {
+        void refreshProducts(selectedStore);
+      }
       return;
     }
 
@@ -947,7 +990,11 @@ export default function App() {
       return;
     }
 
-    prevObservedOpenRef.current = { storeId: selectedStore, isOpen: storeIsOpenNow };
+    prevObservedOpenRef.current = {
+      storeId: selectedStore,
+      isOpen: storeIsOpenNow,
+      onVacation: storeOnVacation,
+    };
 
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
@@ -1076,6 +1123,7 @@ export default function App() {
     activeTab,
     transitionPhase,
     customerUserId,
+    storeOnVacation,
     refreshProducts,
     clearStoreTransition,
   ]);
@@ -1156,20 +1204,40 @@ export default function App() {
     />
   ) : null;
 
+  const showVacationView = storeOnVacation && activeTab !== 'orders';
+
   const showTransitionOverlay =
+    !storeOnVacation &&
     transitionPhase !== 'idle' &&
     transitionStoreId === selectedStore &&
     activeTab !== 'orders';
 
   const showClosedUnderneath =
+    !storeOnVacation &&
     activeTab !== 'orders' &&
     ((!storeIsOpenNow && !showTransitionOverlay) ||
       (showTransitionOverlay && transitionMode === 'closing' && closingUnderneathReady));
 
-  const showOpenViews = activeTab !== 'orders' && !showClosedUnderneath;
+  const showOpenViews =
+    !storeOnVacation && activeTab !== 'orders' && !showClosedUnderneath;
 
   return (
     <>
+      {showVacationView && (
+        <VacationScreen
+          selectedStore={selectedStore}
+          onSelectStore={handleSelectStore}
+          customerUserId={customerUserId}
+          vacationMessage={storeStatus.vacation_message}
+          expectedReturnDate={storeStatus.expected_return_date}
+          hasActiveOrder={hasActiveOrder}
+          onViewOrders={() => {
+            clearStoreTransition();
+            setActiveTab('orders');
+          }}
+        />
+      )}
+
       {showOpenViews && activeTab === 'home' && (
         <CustomerMarketplace
           selectedStore={selectedStore}
@@ -1263,18 +1331,16 @@ export default function App() {
         />
       )}
 
-      {transitionPhase !== 'idle' &&
-        transitionStoreId === selectedStore &&
-        activeTab !== 'orders' && (
-          <StoreTransitionOverlay
-            mode={transitionMode}
-            phase={transitionPhase}
-            selectedStore={selectedStore}
-            onSelectStore={handleSelectStore}
-            reopenAt={storeStatus.reopen_at}
-            serverOffsetMs={serverOffsetMs}
-          />
-        )}
+      {showTransitionOverlay && (
+        <StoreTransitionOverlay
+          mode={transitionMode}
+          phase={transitionPhase}
+          selectedStore={selectedStore}
+          onSelectStore={handleSelectStore}
+          reopenAt={storeStatus.reopen_at}
+          serverOffsetMs={serverOffsetMs}
+        />
+      )}
 
       <BottomNav
         activeTab={activeTab}

@@ -66,10 +66,25 @@ export function formatCountdown(deadlineIso: string, serverNowMs: number): {
   };
 }
 
+export function isStoreOnVacation(
+  status: { vacation_mode_enabled?: boolean } | null | undefined,
+): boolean {
+  return Boolean(status?.vacation_mode_enabled);
+}
+
 export function isStoreCurrentlyOpen(
-  status: { is_open: boolean; reopen_at?: string | null; close_at?: string | null },
+  status: {
+    is_open: boolean;
+    reopen_at?: string | null;
+    close_at?: string | null;
+    vacation_mode_enabled?: boolean;
+  },
   nowMs = Date.now(),
 ): boolean {
+  if (status.vacation_mode_enabled) {
+    return false;
+  }
+
   const reopenMs = status.reopen_at ? new Date(status.reopen_at).getTime() : NaN;
   const closeMs = status.close_at ? new Date(status.close_at).getTime() : NaN;
 
@@ -85,6 +100,13 @@ export function isStoreCurrentlyOpen(
 
   if (Number.isNaN(reopenMs)) return false;
   return reopenMs <= nowMs;
+}
+
+export function sanitizeSuggestionInput(value: string, maxLength: number): string {
+  return value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLength);
 }
 
 export function formatReopenCountdown(

@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Clock,
   Eye,
+  Inbox,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -14,6 +15,7 @@ import {
   Megaphone,
   Moon,
   Package,
+  Palmtree,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -38,6 +40,7 @@ import {
   fetchCustomersAdmin,
   fetchRevenueResetAtAdmin,
   fetchStoreStatus,
+  fetchSuggestionsAdmin,
   fetchTotalInvestmentAdmin,
   fetchTotalRevenueAdmin,
   fetchInvestmentResetAtAdmin,
@@ -48,9 +51,11 @@ import {
   setAlertMessagesAdmin,
   setPickupLocationAdmin,
   setStoreStatusAdmin,
+  setVacationModeAdmin,
   toggleBlockCustomerAdmin,
   updateProductAdmin,
   updateProductStockAdmin,
+  updateSuggestionStatusAdmin,
   uploadProductImage,
 } from '../../services/nightbiteApi';
 import {
@@ -61,8 +66,10 @@ import {
   type CustomerSummary,
   type Order,
   type Product,
+  type ProductSuggestion,
   type StoreId,
   type StoreStatus,
+  type SuggestionStatus,
 } from '../../types/database';
 import {
   buildCustomerLabelMap,
@@ -85,8 +92,19 @@ import { AdminOverview } from './AdminOverview';
 import { AdminProductsPanel } from './AdminProductsPanel';
 import { AdminAppPreview } from './AdminAppPreview';
 import { AdminSoundPanel } from './AdminSoundPanel';
+import { AdminSuggestionsPanel } from './AdminSuggestionsPanel';
+import { AdminVacationPanel } from './AdminVacationPanel';
 
-type AdminSection = 'overview' | 'orders' | 'products' | 'inventory' | 'customers' | 'sound' | 'preview';
+type AdminSection =
+  | 'overview'
+  | 'orders'
+  | 'products'
+  | 'inventory'
+  | 'customers'
+  | 'vacation'
+  | 'suggestions'
+  | 'sound'
+  | 'preview';
 
 interface AdminDashboardProps {
   adminStore: StoreId;
@@ -108,8 +126,11 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<CustomerSummary[]>([]);
+  const [suggestions, setSuggestions] = useState<ProductSuggestion[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingCustomers, setLoadingCustomers] = useState(false);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  const [suggestionsMigrationMissing, setSuggestionsMigrationMissing] = useState(false);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [revenueResetAt, setRevenueResetAt] = useState<string | null>(null);
   const [lifetimeRevenue, setLifetimeRevenue] = useState<number | null>(null);
@@ -212,10 +233,24 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
     }
   }, []);
 
+  const loadSuggestions = useCallback(async () => {
+    setLoadingSuggestions(true);
+    try {
+      const res = await fetchSuggestionsAdmin(adminStore);
+      setSuggestions(res.suggestions);
+      setSuggestionsMigrationMissing(res.migrationMissing);
+    } catch {
+      // Handled gracefully
+    } finally {
+      setLoadingSuggestions(false);
+    }
+  }, [adminStore]);
+
   useEffect(() => {
     void loadOrdersAndProducts();
     void loadCustomers();
-  }, [loadOrdersAndProducts, loadCustomers]);
+    void loadSuggestions();
+  }, [loadOrdersAndProducts, loadCustomers, loadSuggestions]);
 
   // Periodic automatic expiration check on active admin dashboard
   useEffect(() => {
@@ -265,6 +300,20 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
           void loadOrdersAndProducts();
         },
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'store_settings' },
+        () => {
+          void loadOrdersAndProducts();
+        },
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'product_suggestions' },
+        () => {
+          void loadSuggestions();
+        },
+      )
       .subscribe();
 
     const pollInterval = window.setInterval(() => {
@@ -277,6 +326,7 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
       if (document.visibilityState === 'visible') {
         void loadOrdersAndProducts();
         void loadCustomers();
+        void loadSuggestions();
       }
     };
 
@@ -289,10 +339,11 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
       document.removeEventListener('visibilitychange', handleFocusOrVisible);
       void client.removeChannel(channel);
     };
-  }, [adminStore, loadOrdersAndProducts, loadCustomers]);
+  }, [adminStore, loadOrdersAndProducts, loadCustomers, loadSuggestions]);
 
   // Live 1-second timer tick + auto-close / auto-reopen persistence when scheduled time arrives
   useEffect(() => {
+    if (storeStatus.vacation_mode_enabled) return;
     const hasPendingClose = Boolean(storeStatus.is_open && storeStatus.close_at);
     const hasPendingReopen = Boolean(!storeStatus.is_open && storeStatus.reopen_at);
     if (!hasPendingClose && !hasPendingReopen && !closeModalOpen) return;
@@ -342,6 +393,7 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
   }, [
     adminStore,
     closeModalOpen,
+    storeStatus.vacation_mode_enabled,
     storeStatus.is_open,
     storeStatus.close_at,
     storeStatus.reopen_at,
@@ -538,6 +590,8 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
     { id: 'products', label: 'Products', Icon: Package },
     { id: 'inventory', label: 'Inventory', Icon: Boxes },
     { id: 'customers', label: 'Customers', Icon: Users },
+    { id: 'vacation', label: 'Vacation Mode', Icon: Palmtree },
+    { id: 'suggestions', label: 'Suggestions', Icon: Inbox },
     { id: 'sound', label: 'Sound Settings', Icon: Volume2 },
     { id: 'preview', label: 'App Preview', Icon: Eye },
   ];
@@ -545,6 +599,7 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
   const pendingCount = orders.filter(
     (o) => o.status === OrderStatus.ACCEPTED || o.status === OrderStatus.PENDING,
   ).length;
+  const newSuggestionsCount = suggestions.filter((s) => s.status === 'NEW').length;
 
   return (
     <div className="min-h-screen bg-neutral-50 flex flex-col md:flex-row">
@@ -582,6 +637,24 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                     }`}
                   >
                     {pendingCount}
+                  </span>
+                )}
+                {id === 'vacation' && Boolean(storeStatus.vacation_mode_enabled) && (
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
+                      active ? 'bg-amber-300 text-[#0B3B28]' : 'bg-amber-100 text-amber-900'
+                    }`}
+                  >
+                    ON
+                  </span>
+                )}
+                {id === 'suggestions' && newSuggestionsCount > 0 && (
+                  <span
+                    className={`inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 font-mono text-[11px] font-bold tabular-nums ${
+                      active ? 'bg-amber-300 text-[#0B3B28]' : 'bg-amber-500 text-white'
+                    }`}
+                  >
+                    {newSuggestionsCount}
                   </span>
                 )}
               </button>
@@ -741,6 +814,7 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                 onClick={() => {
                   void loadOrdersAndProducts();
                   void loadCustomers();
+                  void loadSuggestions();
                 }}
                 className="inline-flex h-9 items-center gap-1.5 rounded-md border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
               >
@@ -773,6 +847,12 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
               >
                 {label}
                 {id === 'orders' && pendingCount > 0 ? ` (${pendingCount})` : ''}
+                {id === 'suggestions' && newSuggestionsCount > 0
+                  ? ` (${newSuggestionsCount})`
+                  : ''}
+                {id === 'vacation' && Boolean(storeStatus.vacation_mode_enabled)
+                  ? ' · ON'
+                  : ''}
               </button>
             ))}
           </div>
@@ -800,6 +880,33 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
           )}
 
           {(() => {
+            if (storeStatus.vacation_mode_enabled) {
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#145334]/25 bg-gradient-to-r from-[#072B1E] via-[#0B3B28] to-[#0E4A32] px-4 py-3 text-xs text-[#FAF7EE] shadow-xs">
+                  <div className="flex items-start gap-2.5">
+                    <Palmtree className="w-4 h-4 shrink-0 mt-0.5 text-amber-200" aria-hidden="true" />
+                    <div>
+                      <p className="font-bold text-[#FAF7EE]">
+                        🌴 NightBite is currently on vacation. Customer ordering is paused.
+                      </p>
+                      <p className="mt-0.5 text-emerald-100/80">
+                        Priority #1 override is active for {activeStore.name}. Normal store schedule will resume once Vacation Mode ends.
+                      </p>
+                    </div>
+                  </div>
+                  {section !== 'vacation' && (
+                    <button
+                      type="button"
+                      onClick={() => setSection('vacation')}
+                      className="h-8 rounded-lg border border-amber-200/40 bg-[#FAF7EE] px-3 text-xs font-bold text-[#0B3B28] hover:bg-amber-50"
+                    >
+                      Manage Vacation
+                    </button>
+                  )}
+                </div>
+              );
+            }
+
             const openNow = isStoreCurrentlyOpen(storeStatus, storeClockMs);
             if (openNow && storeStatus.close_at) {
               const closeCountdown = formatReopenCountdown(storeStatus.close_at, storeClockMs);
@@ -1018,6 +1125,48 @@ export function AdminDashboard({ adminStore, onSignOut, onGoToStore }: AdminDash
                   onToggleBlock={async (userId, block) => {
                     await toggleBlockCustomerAdmin(userId, block);
                     await loadCustomers();
+                  }}
+                />
+              )}
+
+              {section === 'vacation' && (
+                <AdminVacationPanel
+                  adminStore={adminStore}
+                  storeStatus={storeStatus}
+                  onSetVacationMode={async (enabled, message, expectedReturnDate) => {
+                    const updated = await setVacationModeAdmin(
+                      adminStore,
+                      enabled,
+                      message,
+                      expectedReturnDate,
+                    );
+                    autoCloseTriggeredForRef.current = null;
+                    autoReopenTriggeredForRef.current = null;
+                    setStoreStatus(updated);
+                  }}
+                />
+              )}
+
+              {section === 'suggestions' && (
+                <AdminSuggestionsPanel
+                  adminStore={adminStore}
+                  suggestions={suggestions}
+                  customerLabelMap={buildCustomerLabelMap(customers, orders)}
+                  loading={loadingSuggestions}
+                  migrationMissing={suggestionsMigrationMissing}
+                  onUpdateStatus={async (suggestionId: string, status: SuggestionStatus) => {
+                    const updated = await updateSuggestionStatusAdmin(
+                      adminStore,
+                      suggestionId,
+                      status,
+                    );
+                    setSuggestions((prev) =>
+                      prev.map((item) =>
+                        item.id === suggestionId
+                          ? { ...item, status: updated.status, updated_at: updated.updated_at }
+                          : item,
+                      ),
+                    );
                   }}
                 />
               )}

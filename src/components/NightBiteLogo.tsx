@@ -4,9 +4,14 @@ export const NIGHTBITE_LOGO_SRC =
 interface NightBiteLogoProps {
   size?: 'sm' | 'md' | 'lg';
   showText?: boolean;
+  tone?: 'light' | 'dark';
 }
 
-export function NightBiteLogo({ size = 'md', showText = true }: NightBiteLogoProps) {
+export function NightBiteLogo({
+  size = 'md',
+  showText = true,
+  tone = 'light',
+}: NightBiteLogoProps) {
   const dims = size === 'lg' ? 'w-12 h-12' : size === 'sm' ? 'w-8 h-8' : 'w-9 h-9';
   const textClass =
     size === 'lg'
@@ -24,8 +29,18 @@ export function NightBiteLogo({ size = 'md', showText = true }: NightBiteLogoPro
         className={`${dims} shrink-0 object-contain select-none`}
       />
       {showText && (
-        <span className={`font-display text-neutral-900 ${textClass}`}>NightBite</span>
+        <span className={`font-display ${textClass}`}>
+          {tone === 'dark' ? (
+            <>
+              <span className="text-[#FAF7EE]">Night</span>
+              <span className="text-[#8CE974]">Bite</span>
+            </>
+          ) : (
+            <span className="text-neutral-900">NightBite</span>
+          )}
+        </span>
       )}
     </span>
   );
 }
+

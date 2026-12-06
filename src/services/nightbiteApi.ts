@@ -10,12 +10,18 @@ import {
   type PlaceOrderResult,
   type PriceAdjustmentLog,
   type Product,
+  type ProductSuggestion,
   type QueuePositionInfo,
   type ServerStatus,
   type StoreId,
   type StoreStatus,
+  type SuggestionStatus,
 } from '../types/database';
-import { sortProductsByAvailability, toCanonicalStorageUrl } from '../utils/format';
+import {
+  sanitizeSuggestionInput,
+  sortProductsByAvailability,
+  toCanonicalStorageUrl,
+} from '../utils/format';
 
 function requireSupabase() {
   const client = getSupabase();
@@ -163,10 +169,35 @@ function parseAlertMessagesArray(raw: unknown): string[] | undefined {
     .filter(Boolean);
 }
 
+interface StoreVacationRow {
+  vacation_mode_enabled?: boolean | null;
+  vacation_message?: string | null;
+  expected_return_date?: string | null;
+  updated_at?: string | null;
+}
+
+function isMissingVacationOrSuggestionSchema(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('store_settings') ||
+    lower.includes('product_suggestions') ||
+    lower.includes('admin_set_vacation_mode') ||
+    lower.includes('submit_product_suggestion') ||
+    lower.includes('admin_get_suggestions') ||
+    lower.includes('admin_update_suggestion_status') ||
+    lower.includes('pgrst202') ||
+    lower.includes('pgrst205') ||
+    lower.includes('could not find the function') ||
+    lower.includes('schema cache') ||
+    lower.includes('does not exist')
+  );
+}
+
 function parseStoreStatusPayload(
   storeId: StoreId,
   raw: Record<string, unknown> | null | undefined,
   updatedAt?: string,
+  vacationRow?: StoreVacationRow | null,
 ): StoreStatus {
   const loc = typeof raw?.pickup_location === 'string' ? raw.pickup_location.trim() : '';
   const rawReopenAt =
@@ -180,6 +211,27 @@ function parseStoreStatusPayload(
   const alertMessages = parseAlertMessagesArray(raw?.alert_messages);
   const legacyAlert = typeof raw?.alert_message === 'string' ? raw.alert_message : '';
 
+  const vacEnabled =
+    vacationRow !== undefined && vacationRow !== null
+      ? Boolean(vacationRow.vacation_mode_enabled)
+      : Boolean(raw?.vacation_mode_enabled);
+
+  const vacMsg =
+    vacationRow !== undefined && vacationRow !== null
+      ? (vacationRow.vacation_message ?? '')
+      : typeof raw?.vacation_message === 'string'
+        ? raw.vacation_message
+        : '';
+
+  const rawReturnDate =
+    vacationRow !== undefined && vacationRow !== null
+      ? vacationRow.expected_return_date ?? null
+      : typeof raw?.expected_return_date === 'string' && raw.expected_return_date.trim()
+        ? raw.expected_return_date.trim()
+        : null;
+  const validReturnDate =
+    rawReturnDate && !Number.isNaN(new Date(rawReturnDate).getTime()) ? rawReturnDate : null;
+
   return {
     store_id: storeId,
     is_open: typeof raw?.is_open === 'boolean' ? raw.is_open : true,
@@ -189,28 +241,41 @@ function parseStoreStatusPayload(
     close_at: validCloseAt,
     alert_message: alertMessages ? (alertMessages[0] ?? '') : legacyAlert,
     alert_messages: alertMessages,
-    updated_at: updatedAt,
+    vacation_mode_enabled: vacEnabled,
+    vacation_message: vacMsg,
+    expected_return_date: validReturnDate,
+    updated_at: updatedAt ?? vacationRow?.updated_at ?? undefined,
   };
 }
 
 export async function fetchStoreStatus(storeId: StoreId = 'ganga_b'): Promise<StoreStatus> {
   const client = requireSupabase();
-  const { data: rowData, error: rowError } = await client
-    .from('app_settings')
-    .select('value, updated_at')
-    .eq('store_id', storeId)
-    .eq('key', 'store_status')
-    .maybeSingle();
+  const [appRes, vacRes] = await Promise.all([
+    client
+      .from('app_settings')
+      .select('value, updated_at')
+      .eq('store_id', storeId)
+      .eq('key', 'store_status')
+      .maybeSingle(),
+    client
+      .from('store_settings')
+      .select('vacation_mode_enabled, vacation_message, expected_return_date, updated_at')
+      .eq('store_id', storeId)
+      .maybeSingle(),
+  ]);
 
-  if (!rowError && rowData) {
+  const vacRow = !vacRes.error ? ((vacRes.data as StoreVacationRow | null) ?? null) : null;
+
+  if (!appRes.error && appRes.data) {
     return parseStoreStatusPayload(
       storeId,
-      rowData.value as Record<string, unknown> | null,
-      rowData.updated_at as string | undefined,
+      appRes.data.value as Record<string, unknown> | null,
+      appRes.data.updated_at as string | undefined,
+      vacRow,
     );
   }
 
-  if (rowError && isMissingMultiStoreColumnOrRpc(rowError.message)) {
+  if (appRes.error && isMissingMultiStoreColumnOrRpc(appRes.error.message)) {
     if (storeId === 'ganga_b') {
       const legacy = await client
         .from('app_settings')
@@ -222,18 +287,11 @@ export async function fetchStoreStatus(storeId: StoreId = 'ganga_b'): Promise<St
           storeId,
           legacy.data.value as Record<string, unknown> | null,
           legacy.data.updated_at as string | undefined,
+          vacRow,
         );
       }
     }
-    return {
-      store_id: storeId,
-      is_open: true,
-      closed_message: '',
-      pickup_location: getDefaultPickupLocation(storeId),
-      reopen_at: null,
-      close_at: null,
-      alert_message: '',
-    };
+    return parseStoreStatusPayload(storeId, null, undefined, vacRow);
   }
 
   const { data, error } = await client.rpc('get_store_status', { p_store_id: storeId });
@@ -243,19 +301,11 @@ export async function fetchStoreStatus(storeId: StoreId = 'ganga_b'): Promise<St
       error.message.includes('app_settings') ||
       isMissingMultiStoreColumnOrRpc(error.message)
     ) {
-      return {
-        store_id: storeId,
-        is_open: true,
-        closed_message: '',
-        pickup_location: getDefaultPickupLocation(storeId),
-        reopen_at: null,
-        close_at: null,
-        alert_message: '',
-      };
+      return parseStoreStatusPayload(storeId, null, undefined, vacRow);
     }
     throw new Error(error.message);
   }
-  return parseStoreStatusPayload(storeId, data as Record<string, unknown> | null);
+  return parseStoreStatusPayload(storeId, data as Record<string, unknown> | null, undefined, vacRow);
 }
 
 export async function setStoreStatusAdmin(
@@ -266,16 +316,21 @@ export async function setStoreStatusAdmin(
   closeAt: string | null = null,
 ): Promise<StoreStatus> {
   const client = requireSupabase();
-  const current = await fetchStoreStatus(storeId).catch(() => ({
-    store_id: storeId,
-    is_open: true,
-    closed_message: '',
-    pickup_location: getDefaultPickupLocation(storeId),
-    reopen_at: null,
-    close_at: null,
-    alert_message: '',
-    alert_messages: undefined,
-  }));
+  const current: StoreStatus = await fetchStoreStatus(storeId).catch(
+    (): StoreStatus => ({
+      store_id: storeId,
+      is_open: true,
+      closed_message: '',
+      pickup_location: getDefaultPickupLocation(storeId),
+      reopen_at: null,
+      close_at: null,
+      alert_message: '',
+      alert_messages: undefined,
+      vacation_mode_enabled: false,
+      vacation_message: '',
+      expected_return_date: null,
+    }),
+  );
 
   const preservedAlert = (current.alert_message ?? '').trim();
   const preservedAlertMessages = current.alert_messages;
@@ -302,6 +357,9 @@ export async function setStoreStatusAdmin(
       reopen_at: nextReopenAt,
       close_at: nextCloseAt,
       alert_message: preservedAlert,
+      vacation_mode_enabled: Boolean(current.vacation_mode_enabled),
+      vacation_message: current.vacation_message ?? '',
+      expected_return_date: current.expected_return_date ?? null,
     };
     if (preservedAlertMessages !== undefined) {
       payload.alert_messages = preservedAlertMessages;
@@ -343,6 +401,9 @@ export async function setStoreStatusAdmin(
       reopen_at: parsed.reopen_at,
       close_at: parsed.close_at ?? null,
       alert_message: preservedAlert,
+      vacation_mode_enabled: Boolean(current.vacation_mode_enabled),
+      vacation_message: current.vacation_message ?? '',
+      expected_return_date: current.expected_return_date ?? null,
     };
     if (preservedAlertMessages !== undefined) {
       mergedPayload.alert_messages = preservedAlertMessages;
@@ -387,16 +448,21 @@ export async function setPickupLocationAdmin(
   }
 
   const client = requireSupabase();
-  const current = await fetchStoreStatus(storeId).catch(() => ({
-    store_id: storeId,
-    is_open: true,
-    closed_message: '',
-    pickup_location: getDefaultPickupLocation(storeId),
-    reopen_at: null,
-    close_at: null,
-    alert_message: '',
-    alert_messages: undefined,
-  }));
+  const current: StoreStatus = await fetchStoreStatus(storeId).catch(
+    (): StoreStatus => ({
+      store_id: storeId,
+      is_open: true,
+      closed_message: '',
+      pickup_location: getDefaultPickupLocation(storeId),
+      reopen_at: null,
+      close_at: null,
+      alert_message: '',
+      alert_messages: undefined,
+      vacation_mode_enabled: false,
+      vacation_message: '',
+      expected_return_date: null,
+    }),
+  );
 
   const nowIso = new Date().toISOString();
   const payload: Record<string, unknown> = {
@@ -406,6 +472,9 @@ export async function setPickupLocationAdmin(
     reopen_at: !current.is_open || current.close_at ? current.reopen_at : null,
     close_at: current.is_open ? current.close_at ?? null : null,
     alert_message: current.alert_message ?? '',
+    vacation_mode_enabled: Boolean(current.vacation_mode_enabled),
+    vacation_message: current.vacation_message ?? '',
+    expected_return_date: current.expected_return_date ?? null,
   };
   if (current.alert_messages !== undefined) {
     payload.alert_messages = current.alert_messages;
@@ -472,16 +541,21 @@ export async function setAlertMessagesAdmin(
     return parseStoreStatusPayload(storeId, rpcData as Record<string, unknown> | null);
   }
 
-  const current = await fetchStoreStatus(storeId).catch(() => ({
-    store_id: storeId,
-    is_open: true,
-    closed_message: '',
-    pickup_location: getDefaultPickupLocation(storeId),
-    reopen_at: null,
-    close_at: null,
-    alert_message: '',
-    alert_messages: undefined,
-  }));
+  const current: StoreStatus = await fetchStoreStatus(storeId).catch(
+    (): StoreStatus => ({
+      store_id: storeId,
+      is_open: true,
+      closed_message: '',
+      pickup_location: getDefaultPickupLocation(storeId),
+      reopen_at: null,
+      close_at: null,
+      alert_message: '',
+      alert_messages: undefined,
+      vacation_mode_enabled: false,
+      vacation_message: '',
+      expected_return_date: null,
+    }),
+  );
 
   const nowIso = new Date().toISOString();
   const payload = {
@@ -492,6 +566,9 @@ export async function setAlertMessagesAdmin(
     close_at: current.is_open ? current.close_at ?? null : null,
     alert_message: firstMessage,
     alert_messages: cleaned,
+    vacation_mode_enabled: Boolean(current.vacation_mode_enabled),
+    vacation_message: current.vacation_message ?? '',
+    expected_return_date: current.expected_return_date ?? null,
   };
 
   const { data, error } = await client
@@ -536,6 +613,112 @@ export async function setAlertMessagesAdmin(
     storeId,
     data?.value as Record<string, unknown> | null,
     data?.updated_at as string | undefined,
+  );
+}
+
+export async function setVacationModeAdmin(
+  storeId: StoreId,
+  enabled: boolean,
+  vacationMessage = '',
+  expectedReturnDate: string | null = null,
+): Promise<StoreStatus> {
+  const client = requireSupabase();
+  const cleanMessage = sanitizeSuggestionInput(vacationMessage, 300);
+  const cleanReturnDate =
+    expectedReturnDate && !Number.isNaN(new Date(expectedReturnDate).getTime())
+      ? new Date(expectedReturnDate).toISOString()
+      : null;
+
+  const { data, error } = await client.rpc('admin_set_vacation_mode', {
+    p_enabled: enabled,
+    p_message: cleanMessage,
+    p_expected_return_date: cleanReturnDate,
+  });
+
+  if (!error && data) {
+    return parseStoreStatusPayload(storeId, data as Record<string, unknown> | null);
+  }
+
+  if (error && !isMissingVacationOrSuggestionSchema(error.message)) {
+    throw new Error(error.message);
+  }
+
+  // Graceful fallback if 023_vacation_mode_and_suggestions.sql has not been applied yet:
+  // mirror into app_settings and store_settings (if present)
+  const adminStore = await getAdminStore();
+  if (!adminStore || adminStore !== storeId) {
+    throw new Error('UNAUTHORIZED: Admin privileges required.');
+  }
+
+  const current = await fetchStoreStatus(storeId).catch(() => ({
+    store_id: storeId,
+    is_open: true,
+    closed_message: '',
+    pickup_location: getDefaultPickupLocation(storeId),
+    reopen_at: null,
+    close_at: null,
+    alert_message: '',
+    alert_messages: undefined,
+  }));
+
+  const nowIso = new Date().toISOString();
+  const payload: Record<string, unknown> = {
+    is_open: current.is_open,
+    closed_message: current.closed_message,
+    pickup_location: current.pickup_location || getDefaultPickupLocation(storeId),
+    reopen_at: current.reopen_at ?? null,
+    close_at: current.close_at ?? null,
+    alert_message: current.alert_message ?? '',
+    vacation_mode_enabled: enabled,
+    vacation_message: cleanMessage,
+    expected_return_date: cleanReturnDate,
+  };
+  if (current.alert_messages !== undefined) {
+    payload.alert_messages = current.alert_messages;
+  }
+
+  await client
+    .from('store_settings')
+    .upsert(
+      {
+        store_id: storeId,
+        vacation_mode_enabled: enabled,
+        vacation_message: cleanMessage,
+        expected_return_date: cleanReturnDate,
+        updated_at: nowIso,
+      },
+      { onConflict: 'store_id' },
+    )
+    .then(() => undefined, () => undefined);
+
+  const { data: appData, error: appError } = await client
+    .from('app_settings')
+    .upsert(
+      {
+        store_id: storeId,
+        key: 'store_status',
+        value: payload,
+        updated_at: nowIso,
+      },
+      { onConflict: 'store_id,key' },
+    )
+    .select('value, updated_at')
+    .single();
+
+  if (appError) {
+    throw new Error(appError.message);
+  }
+
+  return parseStoreStatusPayload(
+    storeId,
+    appData?.value as Record<string, unknown> | null,
+    appData?.updated_at as string | undefined,
+    {
+      vacation_mode_enabled: enabled,
+      vacation_message: cleanMessage,
+      expected_return_date: cleanReturnDate,
+      updated_at: nowIso,
+    },
   );
 }
 
@@ -1438,3 +1621,149 @@ export async function toggleBlockCustomerAdmin(
   });
   if (error) throw new Error(error.message);
 }
+
+// ============================================================================
+// PRODUCT SUGGESTIONS (CUSTOMER + ADMIN)
+// ============================================================================
+
+export interface SubmitSuggestionPayload {
+  productName: string;
+  category?: string | null;
+  additionalDetails?: string | null;
+}
+
+export async function submitProductSuggestion(
+  storeId: StoreId,
+  payload: SubmitSuggestionPayload,
+): Promise<ProductSuggestion> {
+  const client = requireSupabase();
+  const cleanName = sanitizeSuggestionInput(payload.productName, 100).replace(/\s+/g, ' ');
+  if (!cleanName) {
+    throw new Error('Please enter the product name you want NightBite to stock.');
+  }
+
+  const cleanCategory = payload.category ? sanitizeSuggestionInput(payload.category, 40) : null;
+  const cleanDetails = payload.additionalDetails
+    ? sanitizeSuggestionInput(payload.additionalDetails, 300)
+    : null;
+
+  const { data, error } = await client.rpc('submit_product_suggestion', {
+    p_store_id: storeId,
+    p_product_name: cleanName,
+    p_category: cleanCategory || null,
+    p_additional_details: cleanDetails || null,
+  });
+
+  if (error) {
+    if (isMissingVacationOrSuggestionSchema(error.message)) {
+      throw new Error(
+        'Suggestions database setup is pending: please ask admin to run supabase/migrations/023_vacation_mode_and_suggestions.sql in Supabase SQL Editor.',
+      );
+    }
+    throw new Error(error.message);
+  }
+
+  return data as ProductSuggestion;
+}
+
+export async function fetchMySuggestionsCustomer(
+  userId: string,
+  storeId: StoreId,
+): Promise<ProductSuggestion[]> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('product_suggestions')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('store_id', storeId)
+    .order('created_at', { ascending: false })
+    .limit(15);
+
+  if (error) {
+    if (isMissingVacationOrSuggestionSchema(error.message)) {
+      return [];
+    }
+    throw new Error(error.message);
+  }
+
+  return (data ?? []) as ProductSuggestion[];
+}
+
+export async function fetchSuggestionsAdmin(
+  storeId: StoreId,
+): Promise<{ suggestions: ProductSuggestion[]; migrationMissing: boolean }> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_get_suggestions');
+
+  if (!error) {
+    return {
+      suggestions: (data ?? []) as ProductSuggestion[],
+      migrationMissing: false,
+    };
+  }
+
+  if (isMissingVacationOrSuggestionSchema(error.message)) {
+    const direct = await client
+      .from('product_suggestions')
+      .select('*')
+      .eq('store_id', storeId)
+      .order('created_at', { ascending: false });
+
+    if (!direct.error) {
+      return {
+        suggestions: (direct.data ?? []) as ProductSuggestion[],
+        migrationMissing: false,
+      };
+    }
+
+    if (isMissingVacationOrSuggestionSchema(direct.error.message)) {
+      return { suggestions: [], migrationMissing: true };
+    }
+    throw new Error(direct.error.message);
+  }
+
+  throw new Error(error.message);
+}
+
+export async function updateSuggestionStatusAdmin(
+  storeId: StoreId,
+  suggestionId: string,
+  status: SuggestionStatus,
+): Promise<ProductSuggestion> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_update_suggestion_status', {
+    p_suggestion_id: suggestionId,
+    p_status: status,
+  });
+
+  if (!error && data) {
+    return data as ProductSuggestion;
+  }
+
+  if (error && !isMissingVacationOrSuggestionSchema(error.message)) {
+    throw new Error(error.message);
+  }
+
+  const direct = await client
+    .from('product_suggestions')
+    .update({
+      status,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', suggestionId)
+    .eq('store_id', storeId)
+    .select('*')
+    .single();
+
+  if (direct.error) {
+    if (isMissingVacationOrSuggestionSchema(direct.error.message)) {
+      throw new Error(
+        'Database update required: run supabase/migrations/023_vacation_mode_and_suggestions.sql in your Supabase SQL Editor.',
+      );
+    }
+    throw new Error(direct.error.message);
+  }
+
+  return direct.data as ProductSuggestion;
+}
+

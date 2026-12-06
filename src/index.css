@@ -193,6 +193,127 @@
 .nb-card-stagger-9 { animation-delay: 0.87s; }
 .nb-card-stagger-10 { animation-delay: 0.94s; }
 
+/* Vacation Mode Tropical Night Animations */
+@keyframes vac-star-twinkle {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes vac-moon-glow {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+    filter: drop-shadow(0 0 14px rgba(254, 240, 138, 0.45));
+  }
+  50% {
+    transform: translateY(-4px) scale(1.03);
+    filter: drop-shadow(0 0 24px rgba(254, 240, 138, 0.72));
+  }
+}
+
+@keyframes vac-palm-sway-left {
+  0%, 100% {
+    transform: rotate(-1.5deg);
+  }
+  50% {
+    transform: rotate(2.4deg);
+  }
+}
+
+@keyframes vac-palm-sway-right {
+  0%, 100% {
+    transform: rotate(1.5deg);
+  }
+  50% {
+    transform: rotate(-2.4deg);
+  }
+}
+
+@keyframes vac-firefly-float {
+  0%, 100% {
+    opacity: 0.2;
+    transform: translate3d(0, 0, 0) scale(0.9);
+  }
+  40% {
+    opacity: 0.75;
+    transform: translate3d(10px, -14px, 0) scale(1.15);
+  }
+  70% {
+    opacity: 0.45;
+    transform: translate3d(-6px, -22px, 0) scale(0.95);
+  }
+}
+
+@keyframes vac-mascot-breathe {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(-0.8deg);
+  }
+}
+
+@keyframes vac-water-shimmer {
+  0%, 100% {
+    opacity: 0.4;
+    transform: translateX(-4px);
+  }
+  50% {
+    opacity: 0.8;
+    transform: translateX(6px);
+  }
+}
+
+@keyframes vac-stagger-fade-up {
+  0% {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes vac-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.vac-star-a { animation: vac-star-twinkle 3.4s ease-in-out infinite; }
+.vac-star-b { animation: vac-star-twinkle 4.6s ease-in-out 0.9s infinite; }
+.vac-star-c { animation: vac-star-twinkle 5.2s ease-in-out 1.8s infinite; }
+.vac-moon-float { animation: vac-moon-glow 6s ease-in-out infinite; }
+.vac-palm-left { transform-origin: 0% 25%; animation: vac-palm-sway-left 6.5s ease-in-out infinite; }
+.vac-palm-right { transform-origin: 100% 35%; animation: vac-palm-sway-right 7.2s ease-in-out infinite; }
+.vac-firefly-a { animation: vac-firefly-float 7.5s ease-in-out infinite; }
+.vac-firefly-b { animation: vac-firefly-float 9.2s ease-in-out 1.6s infinite; }
+.vac-mascot-relax { transform-origin: 50% 70%; animation: vac-mascot-breathe 4.4s ease-in-out infinite; }
+.vac-water-shimmer { animation: vac-water-shimmer 4.8s ease-in-out infinite; }
+
+.vac-enter-scene { animation: vac-stagger-fade-up 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both; }
+.vac-enter-card { animation: vac-stagger-fade-up 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.55s both; }
+.vac-enter-title { animation: vac-stagger-fade-up 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.9s both; }
+.vac-enter-body { animation: vac-stagger-fade-up 0.65s cubic-bezier(0.22, 1, 0.36, 1) 1.25s both; }
+.vac-enter-badge { animation: vac-stagger-fade-up 0.65s cubic-bezier(0.22, 1, 0.36, 1) 1.6s both; }
+.vac-enter-suggestions { animation: vac-stagger-fade-up 0.75s cubic-bezier(0.22, 1, 0.36, 1) 1.95s both; }
+.vac-success-pop { animation: vac-pop-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
 @media (prefers-reduced-motion: reduce) {
   .animate-ticker-flip,
   .nb-open-card-enter,
@@ -203,7 +324,24 @@
   .nb-open-stagger-4,
   .nb-overlay-enter,
   .nb-home-fade-up,
-  .nb-home-card-in {
+  .nb-home-card-in,
+  .vac-star-a,
+  .vac-star-b,
+  .vac-star-c,
+  .vac-moon-float,
+  .vac-palm-left,
+  .vac-palm-right,
+  .vac-firefly-a,
+  .vac-firefly-b,
+  .vac-mascot-relax,
+  .vac-water-shimmer,
+  .vac-enter-scene,
+  .vac-enter-card,
+  .vac-enter-title,
+  .vac-enter-body,
+  .vac-enter-badge,
+  .vac-enter-suggestions,
+  .vac-success-pop {
     animation: none !important;
   }
 
@@ -214,4 +352,5 @@
     transition: opacity 0.35s ease;
   }
 }
+
 

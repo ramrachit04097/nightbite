@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Eye, Moon, RotateCcw, Store } from 'lucide-react';
+import { ArrowLeft, Eye, Moon, Palmtree, RotateCcw, Store } from 'lucide-react';
 import { fetchActiveProducts, fetchStoreStatus } from '../../services/nightbiteApi';
 import {
   getStoreConfig,
@@ -15,6 +15,7 @@ import { CartAndCheckout } from '../customer/CartAndCheckout';
 import { CustomerMarketplace } from '../customer/CustomerMarketplace';
 import { CustomerOrders } from '../customer/CustomerOrders';
 import { StoreClosedView } from '../customer/StoreClosedView';
+import { VacationScreen } from '../customer/VacationScreen';
 
 interface AdminAppPreviewProps {
   adminStore: StoreId;
@@ -38,7 +39,9 @@ export function AdminAppPreview({
   const [otherStoreStatus, setOtherStoreStatus] = useState<StoreStatus | null>(null);
   const [loadingOtherStore, setLoadingOtherStore] = useState(false);
 
-  const [viewMode, setViewMode] = useState<'open' | 'closed'>('open');
+  const [viewMode, setViewMode] = useState<'open' | 'closed' | 'vacation'>(() =>
+    adminStoreStatus.vacation_mode_enabled ? 'vacation' : 'open',
+  );
   const [activeTab, setActiveTab] = useState<CustomerTab>('home');
   const [cartInitialStep, setCartInitialStep] = useState<'cart' | 'checkout'>('cart');
   const [searchQuery, setSearchQuery] = useState('');
@@ -201,11 +204,15 @@ export function AdminAppPreview({
               </span>
             </span>
 
-            {!liveStoreOpen && (
+            {activeStoreStatus.vacation_mode_enabled ? (
+              <span className="hidden sm:inline-flex rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-[#0F5132]">
+                Live Vacation Active
+              </span>
+            ) : !liveStoreOpen ? (
               <span className="hidden sm:inline-flex rounded border border-red-200 bg-red-50 px-2 py-1 text-[10px] font-semibold text-red-700">
                 Live Store Closed
               </span>
-            )}
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -238,6 +245,18 @@ export function AdminAppPreview({
                 <Moon className="w-3 h-3" aria-hidden="true" />
                 <span>Closed Screen</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('vacation')}
+                className={`inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] font-semibold transition-colors ${
+                  viewMode === 'vacation'
+                    ? 'bg-[#0B3B28] text-[#FAF7EE] shadow-xs'
+                    : 'text-neutral-600 hover:text-[#0F5132]'
+                }`}
+              >
+                <Palmtree className="w-3 h-3" aria-hidden="true" />
+                <span>Vacation</span>
+              </button>
             </div>
 
             {(totalCartItems > 0 || searchQuery || activeTab !== 'home' || viewMode !== 'open') && (
@@ -257,7 +276,29 @@ export function AdminAppPreview({
       {/* Full-Screen Responsive Customer App Container */}
       <div className="relative flex-1 min-h-0 overflow-hidden [transform:translateZ(0)] bg-white">
         <div className="h-full overflow-y-auto [&_.min-h-screen]:min-h-full">
-          {viewMode === 'closed' && activeTab !== 'orders' ? (
+          {viewMode === 'vacation' && activeTab !== 'orders' ? (
+            <>
+              <VacationScreen
+                selectedStore={previewStore}
+                onSelectStore={handleSelectStore}
+                customerUserId="preview00"
+                vacationMessage={activeStoreStatus.vacation_message}
+                expectedReturnDate={activeStoreStatus.expected_return_date}
+                hasActiveOrder={false}
+                onViewOrders={() => setActiveTab('orders')}
+                previewMode
+              />
+              <BottomNav
+                activeTab={activeTab}
+                cartCount={totalCartItems}
+                hasActiveOrder={false}
+                onSelectTab={(tab) => {
+                  if (tab === 'cart') setCartInitialStep('cart');
+                  setActiveTab(tab);
+                }}
+              />
+            </>
+          ) : viewMode === 'closed' && activeTab !== 'orders' ? (
             <>
               <StoreClosedView
                 selectedStore={previewStore}
